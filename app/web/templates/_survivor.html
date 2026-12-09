@@ -1,0 +1,43 @@
+{% import "_macros.html" as m %}
+<section>
+  <div class="stats">
+    <div class="stat"><span>Wallet balance</span><b>{{ "{:,.2f}".format(balance) }}</b><span>RLUSD</span></div>
+    <div class="stat"><span>Identity credential</span><b>{{ "on ledger" if verified else "none" }}</b><span>RELIEF_VERIFIED</span></div>
+  </div>
+</section>
+<section>
+  <h2>Notifications</h2>
+  {% if action_needed %}<p class="msg"><strong>Action needed:</strong> aid is waiting for you. Verify your identity below to receive it before it expires.</p>{% endif %}
+  <table>
+    {% for n in feed %}<tr><td class="muted">{{ n.created_at.strftime("%H:%M:%S") }}</td><td>{{ n.body }}</td><td>{{ m.tx(n.tx_hash, explorer) }}</td></tr>
+    {% else %}<tr><td class="muted">No notification yet.</td></tr>{% endfor %}
+  </table>
+</section>
+<section>
+  <h2>Your grants</h2>
+  <table>
+    <tr><th>Donor</th><th class="num">Amount</th><th>State</th><th>Expires in</th><th>Transactions</th></tr>
+    {% for g in grants %}<tr><td>{{ g.layer|title }}</td><td class="num">{{ "{:,.2f}".format(g.amount) }}</td><td>{{ m.state(g.state) }}</td><td>{% if g.seconds_left is not none %}{{ g.seconds_left }} s{% endif %}</td><td>{{ m.tx(g.create_hash, explorer) }} {{ m.tx(g.finish_hash, explorer) }} {{ m.tx(g.cancel_hash, explorer) }}</td></tr>
+    {% else %}<tr><td colspan="5" class="muted">No aid waiting.</td></tr>{% endfor %}
+  </table>
+</section>
+{% if mesh %}
+<section>
+  <h2>Last mesh relay</h2>
+  <p><strong>Claim out:</strong> {{ mesh.bytes }} sealed bytes in {{ mesh.frames }} frames. {{ mesh.out.ble }} Bluetooth and {{ mesh.out.lora }} LoRa transmissions over {{ mesh.out.rounds }} round(s), {{ mesh.out.lost }} lost, about {{ "%.1f"|format(mesh.out.lora_airtime_ms / 1000) }} s of LoRa airtime. {{ "Reached the gateway." if mesh.arrived else "Did not reach the gateway." }}</p>
+  {% if mesh.back %}<p><strong>Receipt back:</strong> {{ mesh.back.ble }} Bluetooth and {{ mesh.back.lora }} LoRa transmissions, {{ mesh.back.lost }} lost.
+    {% if mesh.receipt %}Signature of the identity bridge checked on the phone.{% else %}Not received yet.{% endif %}</p>{% endif %}
+  {% if mesh.receipt %}
+  <table>
+    <tr><th>Receipt</th><th>Donor layer</th><th class="num">Amount</th><th>Ledger transaction</th></tr>
+    {% for layer, amount, tx in mesh.receipt.released %}<tr><td><span class="tag accept">released</span></td><td>{{ layer }}</td><td class="num">{{ "{:,.2f}".format(amount) }} RLUSD</td><td>{{ tx }}…</td></tr>
+    {% else %}<tr><td><span class="tag {{ 'accept' if mesh.receipt.ok else 'reject' }}">{{ "accepted" if mesh.receipt.ok else "refused" }}</span></td><td colspan="3">{{ mesh.receipt.why or "Nothing was waiting to be released." }}</td></tr>{% endfor %}
+  </table>
+  {% endif %}
+  <p class="muted">Frames delivered in the final round of the claim:</p>
+  <table>
+    <tr><th>From</th><th>To</th><th>Frame</th><th>Radio</th></tr>
+    {% for hop in mesh.hops %}<tr><td>{{ hop.sender }}</td><td>{{ hop.receiver }}</td><td>{{ hop.frame + 1 }}</td><td><span class="tag {{ 'accept' if hop.radio == 'LoRa' else '' }}">{{ hop.radio }}</span></td></tr>{% endfor %}
+  </table>
+</section>
+{% endif %}

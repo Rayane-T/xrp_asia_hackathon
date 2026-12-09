@@ -1,0 +1,148 @@
+version: 1
+demo_time_scale: true          # windows in seconds instead of days (minutes, so a public test network keeps up)
+
+hazards:                        # one entry per hazard; adding a hazard is a change here, not in the code
+  earthquake:
+    label: Earthquake
+    prefix: EQ
+    measure: seismic intensity (shindo)
+    sources: {primary: wellbian, confirm: wellbian, reports: field_reports}
+    weights: {primary: 0.5, confirm: 0.3, reports: 0.2}
+    levels:                     # categorical scale: each level has its sub-score
+      - {key: "5-", label: "shindo 5-", score: 50}
+      - {key: "5+", label: "shindo 5+", score: 60}
+      - {key: "6-", label: "shindo 6-", score: 70}
+      - {key: "6+", label: "shindo 6+", score: 85}
+      - {key: "7",  label: "shindo 7",  score: 100}
+  flood:
+    label: Flood
+    prefix: FL
+    measure: rain in 24 hours (mm)
+    sources: {primary: wellbian, confirm: wellbian, reports: field_reports}
+    weights: {primary: 0.45, confirm: 0.35, reports: 0.20}
+    scale: [[100, 20], [150, 40], [250, 60], [400, 80], [600, 100]]   # measure -> sub-score, linear in between
+    levels:
+      - {key: "150", label: "150 mm in 24 h", value: 150}
+      - {key: "250", label: "250 mm in 24 h", value: 250}
+      - {key: "400", label: "400 mm in 24 h", value: 400}
+      - {key: "600", label: "600 mm in 24 h", value: 600}
+  cyclone:
+    label: Cyclone
+    prefix: TC
+    measure: maximum sustained wind (m/s)
+    sources: {primary: wellbian, confirm: wellbian, reports: field_reports}
+    weights: {primary: 0.5, confirm: 0.3, reports: 0.2}
+    scale: [[17, 10], [25, 40], [33, 60], [44, 80], [54, 100]]
+    levels:
+      - {key: "25", label: "25 m/s (storm)", value: 25}
+      - {key: "33", label: "33 m/s (strong typhoon)", value: 33}
+      - {key: "44", label: "44 m/s (very strong)", value: 44}
+      - {key: "54", label: "54 m/s (violent)", value: 54}
+  heatwave:
+    label: Heatwave
+    prefix: HW
+    measure: wet-bulb globe temperature, WBGT (degrees C)
+    sources: {primary: wellbian, confirm: wellbian, reports: field_reports}
+    weights: {primary: 0.5, confirm: 0.35, reports: 0.15}
+    scale: [[28, 20], [31, 45], [33, 65], [35, 85], [37, 100]]
+    levels:
+      - {key: "31", label: "WBGT 31 (severe warning)", value: 31}
+      - {key: "33", label: "WBGT 33 (heat stroke alert)", value: 33}
+      - {key: "35", label: "WBGT 35 (special alert)", value: 35}
+      - {key: "37", label: "WBGT 37", value: 37}
+
+oracle:
+  # A disaster is attested, then reviewed. In the first hours only the instruments speak and the
+  # hazard's own weights apply. As ground reports arrive, each review uses these weights: what
+  # people see on the ground now counts most. A review can add aid, never take back what was granted.
+  revision_weights: {primary: 0.3, confirm: 0.2, reports: 0.5}
+  review:                       # the cycle that follows the first attestation, see app/oracle/review.py
+    every: {real_hours: 6, demo_seconds: 30}        # fixed rhythm: agents refuse a review that comes sooner
+    close_after: {real_days: 14, demo_seconds: 3600}  # after that the disaster accepts no more reviews
+    max_reviews: 12
+    hold_gap: 30                # ground reports this far above the instruments wait for the council
+    hold_tier_jump: 2           # so does a zone that would climb this many tiers in one review
+    field_reports:              # written by accredited people on the ground, see app/oracle/field.py
+      min_reporters: 1          # distinct agents a zone needs before its reports count (1 for the demo, higher in production)
+      max_chars: 2000           # a report is a short text; longer ones are refused
+      scorer: auto              # auto: a language model when a key is configured, keywords otherwise. Or: model, keywords
+      agents:                   # account: the key that signs each report. A report from anyone else is refused.
+        - {name: Field-Sato, account: FieldSato, organisation: "Wajima city, fire and rescue"}
+        - {name: Field-Tanaka, account: FieldTanaka, organisation: "Japanese Red Cross Society, Ishikawa chapter"}
+        - {name: Field-Yamada, account: FieldYamada, organisation: "Ishikawa Prefecture, crisis management"}
+    council:                    # who lifts a hold, see app/oracle/council.py. Their agents debate, then the
+      quorum: 3                 # parties sign: this many signatures, enforced by the ledger (signer list)
+      rounds: 2                 # the facilitator tries this many rounds before reporting no agreement
+      members:                  # account: the key that signs. accepts_gap: the widest gap between ground
+        - name: National        # reports and instruments the party's standing mandate accepts as it is.
+          account: DonorNational
+          role: donor
+          accepts_gap: 35
+          mandate: Public money for the whole country. Pays on evidence an auditor would accept, and prefers a smaller payment now to one that later proves unfounded.
+        - name: Prefecture
+          account: DonorPrefecture
+          role: donor
+          accepts_gap: 45
+          mandate: The prefecture's own relief budget. Knows the area, wants its residents helped quickly, and answers to the prefectural assembly for every payment.
+        - name: NGO
+          account: DonorNGO
+          role: donor
+          accepts_gap: 55
+          mandate: Private donations for elderly people, children and disabled people. Speed matters most for them, and field reports are often the first sign of trouble.
+        - name: Municipality
+          account: Municipality
+          role: municipality
+          accepts_gap: 100
+          mandate: The town hall of the affected area. Its teams are on the ground and filed many of the reports. It pays nothing and its residents receive the aid.
+        - name: Coordinator
+          account: Programme
+          role: coordinator
+          accepts_gap: 45
+          mandate: Runs the programme and answers for the process. Has no money at stake and wants a decision the audit and every party can live with.
+
+tiers:                          # zone score -> tier
+  - {min: 40, tier: 1, multiplier: 1.0}
+  - {min: 60, tier: 2, multiplier: 1.5}
+  - {min: 80, tier: 3, multiplier: 2.0}
+
+household_factor: {per_extra_member: 0.25, max_factor: 2.0}
+repeat_topup: 0.20              # +20% if hit by a prior disaster
+
+donors:
+  NATIONAL:
+    account: DonorNational
+    where: {country: JP}
+    who: {categories: any}
+    min_tier: 1
+    base_grant: 500
+    household_cap: 2000
+    window: {real_days: 30, demo_seconds: 600}
+    use: [any]
+  PREFECTURE:
+    account: DonorPrefecture
+    where: {prefecture: JP-17}
+    who: {categories: any}
+    min_tier: 1
+    base_grant: 200
+    household_cap: 800
+    window: {real_days: 14, demo_seconds: 420}
+    use: [any]
+  NGO:
+    account: DonorNGO
+    where: {any: true}
+    who: {categories: [elderly, child, disabled]}
+    min_tier: 2
+    base_grant: 300
+    household_cap: 600
+    window: {real_days: 7, demo_seconds: 300}
+    use: [shelter, food]
+
+fraud:
+  max_households_per_address: 3
+  hold_score: 50
+  reject_score: 80
+  posthoc:                      # a flag is a suspicion for review; only the coordinator's confirmation acts
+    fan_in_min_sources: 2       # distinct paid households forwarding to one wallet (2 for the demo, higher in production)
+    within_seconds: 600
+    min_amount: 100             # smaller payments are ordinary spending, and cannot be used to frame a wallet
+    allowlist: []               # registered shops and partner organisations are never flagged

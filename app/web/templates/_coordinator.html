@@ -1,0 +1,102 @@
+{% import "_macros.html" as m %}
+<section>
+  <h2>Donor pool</h2>
+  <div class="stats">
+    {% for p in positions %}<div class="stat"><span>{{ p.layer|title }}</span><b>{{ "{:,.2f}".format(p.available) }}</b><span>available · {{ "{:,.2f}".format(p.locked) }} locked in escrow</span></div>{% endfor %}
+  </div>
+</section>
+<section>
+  <h2>Disasters</h2>
+  {% for id, status in jobs.items()|reverse %}{% if loop.index <= 2 %}<p class="msg">{{ id }}: {{ status }}</p>{% endif %}{% endfor %}
+  {% for d in disasters %}
+  <div class="event">
+    <p><b>{{ d.id }}</b> {% if d.simulated %}<span class="sim">simulated</span>{% endif %} <span class="muted">{{ d.hazard }} · {{ d.reviews }} review{{ "" if d.reviews == 1 else "s" }} · {{ d.escrows }} escrows{% if d.topups %} ({{ d.topups }} top-ups){% endif %} · latest attestation</span> {{ m.tx(d.attestation_hash, explorer) }}</p>
+    <table>
+      <tr><th>When</th><th>Review</th><th>Decision</th><th>Reason</th><th class="num">Signed by</th><th class="num">Escrows</th></tr>
+      {% for r in d.timeline %}<tr><td class="muted">{{ r.at.strftime("%H:%M:%S") }}</td><td>{{ r.label }}</td>
+        <td><span class="tag {{ 'reject' if 'held' in r.decision or 'refused' in r.decision or 'not ' in r.decision else 'accept' if r.escrows else 'inform' }}">{{ r.decision }}</span>{% if r.approved %} <span class="muted">under the council's decision</span>{% endif %}{% if r.council %} <span class="muted">signed by {{ r.council }}</span>{% endif %}</td>
+        <td>{{ r.reason }}</td><td class="num">{{ r.signers }} of 3</td><td class="num">{{ r.escrows or "" }}</td></tr>{% endfor %}
+    </table>
+    {% if demo and d.simulated and d.timeline and d.attestation_hash|length == 64 %}
+      {% if d.waiting and d.council %}{% set c = d.council %}
+      <div class="council">
+        <h3>Hold council: the rules stop here, the parties decide</h3>
+        <p class="muted">{{ c.brief }}</p>
+        <table>
+          <tr><th>Round</th><th>Who</th><th>Position</th><th>Argument</th></tr>
+          {% for s in c.debate %}{% set x = s.content %}
+          {% if x.kind == 'proposal' %}<tr><td>{{ x.round }}</td><td><b>Facilitator</b></td><td>{% if x.outcome %}<span class="tag propose">{{ 'recommends' if x.final else 'puts forward' }}: {{ c.labels[x.outcome] }}</span>{% else %}<span class="tag reject">no agreement</span>{% endif %}</td><td>{{ x.summary }}</td></tr>
+          {% else %}<tr><td>{{ x.round }}</td><td>{{ s.sender }} <span class="muted">{{ x.role }}'s agent</span></td><td><span class="tag {{ 'inform' if x.kind == 'position' else s.performative|lower }}">{{ c.labels[x.prefers] }}</span>{% if x.kind == 'reply' %} <span class="muted">{{ 'accepts' if s.performative == 'ACCEPT' else 'refuses' }} "{{ c.labels[x.to] }}"</span>{% endif %}</td><td>{{ x.argument }} <span class="muted">({{ x.voice }})</span></td></tr>{% endif %}
+          {% endfor %}
+        </table>
+        <p>The debate is advice. Each party now signs with its own key, and the ledger accepts a decision only with <b>{{ c.quorum }} of {{ c.parties|length }}</b> signatures on the same outcome.
+          {% for o in c.options %}<span class="tag {{ 'accept' if c.count[o] else 'inform' }}">{{ c.labels[o] }}: {{ c.count[o] }} of {{ c.quorum }}</span> {% endfor %}</p>
+        <table>
+          <tr><th>Party</th><th>Its agent advises</th><th>Signature</th></tr>
+          {% for p in c.parties %}<tr><td>{{ p.name }} <span class="muted">{{ p.role }}</span></td>
+            <td>{% if p.advice %}{{ c.labels[p.advice.prefers] }}{% endif %}</td>
+            <td>{% if p.signed %}<span class="tag accept">signed: {{ c.labels[p.signed] }}</span>
+              {% else %}<form class="inline" method="post" action="/council/{{ d.id }}/sign"><input type="hidden" name="party" value="{{ p.name }}">{% for o in c.options %}<button class="{{ '' if p.advice and p.advice.prefers == o else 'ghost' }}" name="outcome" value="{{ o }}">Sign: {{ c.labels[o] }}</button> {% endfor %}</form>{% endif %}</td></tr>{% endfor %}
+        </table>
+      </div>
+      {% elif d.waiting %}<p class="muted">This review is held for the council. Its agents' debate is not on record yet. <form class="inline" method="post" action="/council/{{ d.id }}/open"><button class="ghost">Open the debate</button></form></p>
+      {% else %}<form class="inline" method="post" action="/sim/disaster/{{ d.id }}/reports"><span class="muted">Simulated batch of ground reports:</span> {% for key, item in ground_reports.items() %}<button class="ghost" name="reports" value="{{ key }}" title="{{ item[0] }}">{{ key|replace('_', ' ') }}</button> {% endfor %}</form>{% endif %}
+    {% endif %}
+    {% if d.field %}
+    <h3 class="sub">Ground reports from field agents</h3>
+    <table>
+      <tr><th>When</th><th>Agent</th><th>Zone</th><th>Report</th><th class="num">Score</th><th>Scorer's reason</th><th>Counted in</th></tr>
+      {% for r in d.field %}<tr><td class="muted">{{ r.created_at.strftime("%H:%M:%S") }}</td><td>{{ r.reporter }}</td><td>{{ r.zone_name }} <span class="muted">{{ r.zone_code }}</span></td>
+        <td class="report">{{ r.body }} <span class="muted">signed · sha256 {{ r.body_hash[:12] }}</span></td>
+        <td class="num">{% if r.state == 'scored' %}<b>{{ "%g"|format(r.score) }}</b>{% elif r.state == 'received' %}<span class="muted">reading</span>{% else %}<span class="tag reject">{{ r.state }}</span>{% endif %}</td>
+        <td>{{ r.reason }}{% if r.scorer %} <span class="muted">({{ r.scorer }})</span>{% endif %}</td>
+        <td>{% if r.review_block %}review {{ r.review_block }}{% if r.set_aside %} <span class="tag reject">set aside</span>{% endif %}{% elif r.state == 'scored' %}<span class="muted">waiting</span>{% endif %}</td></tr>{% endfor %}
+    </table>
+    {% if demo and d.field_waiting and not d.waiting %}<form class="inline" method="post" action="/field/review/{{ d.id }}"><button class="ghost">Review now with the {{ d.field_waiting }} waiting ground report{{ "" if d.field_waiting == 1 else "s" }}</button></form>{% endif %}
+    {% endif %}
+  </div>
+  {% else %}<p class="muted">No disaster attested yet.</p>{% endfor %}
+  <p class="muted">Aid follows the evidence. The first attestation is made in minutes from the instruments. Then, each time a batch of ground reports arrives, the three agents review the disaster with every report received so far and decide: no change (signed, no money moves), top up (a zone crosses into a higher tier; each household receives the difference), or hold (reports more than {{ review.hold_gap }} points above the instruments, or a jump of {{ review.hold_tier_jump }} tiers). A hold goes to the council of {{ review.council.members|length }} parties: their agents debate, then {{ review.council.quorum }} parties must sign the same outcome on the ledger. Reviews follow a fixed rhythm and stop at the closing date. Aid already granted is never taken back.</p>
+</section>
+<section>
+  <h2>Oracle agents: latest decision {% if protocol_disaster %}<span class="muted">{{ protocol_disaster }}</span>{% endif %}</h2>
+  <table>
+    <tr><th>Round</th><th>Step</th><th>Agent</th><th>Message</th><th>Content</th></tr>
+    {% for p in protocol %}<tr><td>{{ p.stage }}</td><td>{{ p.step }}</td><td>{{ p.sender }}</td><td><span class="tag {{ p.performative|lower }}">{{ p.performative }}</span></td><td>{{ p.summary }}</td></tr>
+    {% else %}<tr><td colspan="5" class="muted">No decision yet.</td></tr>{% endfor %}
+  </table>
+  <p class="muted">Every message is signed by its agent. Two ACCEPT are needed, and the ledger enforces it.</p>
+</section>
+<section>
+  <h2>Zones</h2>
+  <table>
+    <tr><th>Zone</th><th class="num">Households</th><th class="num">Latest score</th><th>Tier</th><th>Disaster</th></tr>
+    {% for z in zones %}<tr><td>{{ z.name }} <span class="muted">{{ z.zone_code }}</span></td><td class="num">{{ z.households }}</td><td class="num">{{ z.score if z.score is not none else "" }}</td><td>{{ z.tier if z.tier is not none else "" }}</td><td class="muted">{{ z.disaster_id or "" }}</td></tr>{% endfor %}
+  </table>
+</section>
+<section>
+  <h2>Escrows by state</h2>
+  <div class="stats">
+    {% for s in states %}<div class="stat"><span>{{ m.state(s.state) }}</span><b>{{ s.n }}</b><span>{{ "{:,.2f}".format(s.total) }} RLUSD</span></div>{% else %}<span class="muted">None yet.</span>{% endfor %}
+  </div>
+</section>
+<section>
+  <h2>Fraud queue</h2>
+  <table>
+    <tr><th>Household</th><th>Zone</th><th>Status</th><th>Reason</th><th></th></tr>
+    {% for q in queue %}<tr><td>#{{ q.id }}</td><td>{{ q.zone_code }}</td><td>{{ m.state(q.status) }}</td><td>{{ q.status_reason }}</td>
+      <td>{% if demo and q.status == 'hold' %}<form class="inline" method="post" action="/coordinator/household/{{ q.id }}/approve"><button>Approve</button></form> <form class="inline" method="post" action="/coordinator/household/{{ q.id }}/reject"><button class="ghost">Reject</button></form>{% endif %}</td></tr>
+    {% else %}<tr><td colspan="5" class="muted">Nothing held.</td></tr>{% endfor %}
+  </table>
+</section>
+<section>
+  <h2>After payout: payment graph</h2>
+  {% if demo %}<form class="inline" method="post" action="/coordinator/fraud/scan"><button>Scan paid wallets on the ledger</button></form>{% endif %}
+  <table>
+    <tr><th>Wallet</th><th>Event</th><th>Detail</th><th></th></tr>
+    {% for e in posthoc %}<tr><td>{{ e.wallet }}</td><td>{{ e.rule|replace('_', ' ') }}</td><td>{{ e.detail }}</td>
+      <td>{% if demo and e.rule == 'fan_in_collector' %}<form class="inline" method="post" action="/coordinator/fraud/respond"><input type="hidden" name="wallet" value="{{ e.wallet }}"><button class="ghost">Confirm: freeze and take back what was forwarded</button></form>{% endif %}</td></tr>
+    {% else %}<tr><td colspan="4" class="muted">No collector pattern found.</td></tr>{% endfor %}
+  </table>
+  <p class="muted">A scan only raises a suspicion: nobody is denied on it. Freeze and clawback are issuer powers; they need this explicit confirmation, take back only the amount traced on the ledger, and each use is recorded.</p>
+</section>

@@ -1,0 +1,16 @@
+#!/bin/sh
+# Refuses a commit that contains something shaped like a secret.
+# Install once:  git config core.hooksPath dev/hooks
+set -eu
+if git diff --cached --name-only | grep -qE '(^|/)\.env$|^\.secrets/'; then
+  echo "refused: .env or .secrets/ is staged" >&2; exit 1
+fi
+# XRPL family seeds (s + 28 to 30 base58 chars; Ed25519 seeds start with sEd and are longer), private keys, filled-in secret settings.
+PATTERN='(^|[^A-Za-z0-9])s[1-9A-HJ-NP-Za-km-z]{28,30}([^A-Za-z0-9]|$)|BEGIN [A-Z ]*PRIVATE KEY|(SECRETS_KEY|PASSWORD|REGISTRY_SALT|ANTHROPIC_API_KEY)=[A-Za-z0-9_=-]{12,}'
+# The standalone node's genesis seed is public knowledge and only works on a local node.
+ALLOW='snoPBrXtMeMyMHUVTgbuqAfg1SUTb'
+if git diff --cached -U0 | grep -E '^\+' | grep -vF "$ALLOW" | grep -qE "$PATTERN"; then
+  echo "refused: the staged changes contain something shaped like a secret:" >&2
+  git diff --cached -U0 | grep -E '^\+' | grep -vF "$ALLOW" | grep -nE "$PATTERN" | cut -c1-80 >&2
+  exit 1
+fi

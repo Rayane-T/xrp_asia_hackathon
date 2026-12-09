@@ -1,0 +1,84 @@
+# One command starts everything:   docker compose up --build
+# With a local XRPL node as well:  docker compose --profile local up --build
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+      APP_DB_USER: ${APP_DB_USER}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./db/init:/docker-entrypoint-initdb.d:ro
+    ports:
+      # Bound to this machine only, so host-side scripts can reach it. Never 0.0.0.0.
+      - "127.0.0.1:${DB_PORT:-5432}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  # API, dashboard, keeper. Bootstraps the ledger set-up on start (idempotent).
+  app:
+    build: .
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      XRPL_NETWORK: ${XRPL_NETWORK:-devnet}
+      XRPL_RPC_URL: ${APP_XRPL_RPC_URL:-}
+      SECRETS_KEY: ${SECRETS_KEY}
+      APP_DB_USER: ${APP_DB_USER}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+      DB_HOST: db
+      DB_PORT: "5432"
+      REGISTRY_SALT: ${REGISTRY_SALT}
+      POOL_MODE: ${POOL_MODE:-vault}
+      BATCH_MODE: ${BATCH_MODE:-auto}
+      DEMO_MODE: ${DEMO_MODE:-0}
+      # Optional: lets the hold council's agents debate through Claude. Empty means scripted.
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      COUNCIL_VOICE: ${COUNCIL_VOICE:-auto}
+      COUNCIL_MODEL: ${COUNCIL_MODEL:-}
+      FIELD_SCORER: ${FIELD_SCORER:-}
+      FIELD_MODEL: ${FIELD_MODEL:-}
+      WELLBIAN_API_URL: ${WELLBIAN_API_URL:-}
+      WELLBIAN_API_KEY: ${WELLBIAN_API_KEY:-}
+    volumes:
+      # Same encrypted keystore as the host-side scripts, so both see the same accounts.
+      - ./.secrets:/srv/.secrets
+    ports:
+      # No authentication in this proof of concept: this machine only.
+      - "127.0.0.1:8000:8000"
+    read_only: true
+    tmpfs: ["/tmp"]
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+
+  # Optional standalone XRPL node with the development amendments enabled.
+  xrpld:
+    profiles: ["local"]
+    image: rippleci/xrpld:develop
+    command: ["-a", "--start", "--conf", "/config/xrpld.cfg"]
+    volumes:
+      - ./dev/rippled/xrpld.cfg:/config/xrpld.cfg:ro
+    ports:
+      - "127.0.0.1:5005:5005"
+
+  # A standalone node does not close ledgers by itself; this does it every second.
+  ledger-closer:
+    profiles: ["local"]
+    image: curlimages/curl:8.11.1
+    depends_on: [xrpld]
+    environment:
+      XRPL_RPC_URL: http://xrpld:5005
+    volumes:
+      - ./dev/ledger_closer.sh:/ledger_closer.sh:ro
+    entrypoint: ["/bin/sh", "/ledger_closer.sh"]
+
+volumes:
+  pgdata:

@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block main %}
+<h1>Survivor view</h1>
+<section>
+  <h2>Choose a household</h2>
+  <table>
+    <tr><th>Household</th><th>Zone</th><th>Category</th><th class="num">Grants waiting</th></tr>
+    {% for r in rows %}<tr><td><a href="/survivor/{{ r.id }}">Household #{{ r.id }}</a></td><td>{{ r.zone_code }}</td><td>{{ r.category }}</td><td class="num">{{ r.open }}</td></tr>{% endfor %}
+  </table>
+</section>
+{% endblock %}

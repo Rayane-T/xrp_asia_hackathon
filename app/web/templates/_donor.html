@@ -1,0 +1,25 @@
+{% import "_macros.html" as m %}
+<section>
+  <div class="stats">
+    <div class="stat"><span>Available in the pool</span><b>{{ "{:,.2f}".format(position.available) }}</b><span>RLUSD</span></div>
+    <div class="stat"><span>Locked in escrow</span><b>{{ "{:,.2f}".format(totals.get('open', 0)) }}</b><span>RLUSD</span></div>
+    <div class="stat"><span>Released to survivors</span><b>{{ "{:,.2f}".format(totals.get('released', 0)) }}</b><span>RLUSD</span></div>
+    <div class="stat"><span>Expired and returned</span><b>{{ "{:,.2f}".format(totals.get('expired', 0)) }}</b><span>RLUSD</span></div>
+  </div>
+  <p class="muted">Escrow owner account: {{ position.address }}</p>
+</section>
+<section>
+  <h2>Events</h2>
+  <table>
+    {% for f in feed %}<tr><td>{{ f.created_at.strftime("%H:%M:%S") }}</td><td>{{ f.body }}</td><td>{{ m.tx(f.tx_hash, explorer) }}</td></tr>
+    {% else %}<tr><td class="muted">Nothing yet.</td></tr>{% endfor %}
+  </table>
+</section>
+<section>
+  <h2>Escrows funded by this donor</h2>
+  <table>
+    <tr><th>Disaster</th><th>Zone</th><th>Tier</th><th class="num">Amount</th><th>State</th><th>Expires in</th><th>Create</th><th>Finish / cancel</th><th>Re-deposit</th></tr>
+    {% for r in rows %}<tr><td>{{ r.disaster_id }}</td><td>{{ r.zone_code }}</td><td>{{ r.tier }}</td><td class="num">{{ "{:,.2f}".format(r.amount) }}</td><td>{{ m.state(r.state) }}</td><td>{% if r.seconds_left is not none %}{{ r.seconds_left }} s{% endif %}</td><td>{{ m.tx(r.create_hash, explorer) }}</td><td>{{ m.tx(r.finish_hash, explorer) }}{{ m.tx(r.cancel_hash, explorer) }}</td><td>{{ m.tx(r.redeposit_hash, explorer) }}</td></tr>
+    {% else %}<tr><td colspan="9" class="muted">No escrow yet.</td></tr>{% endfor %}
+  </table>
+</section>

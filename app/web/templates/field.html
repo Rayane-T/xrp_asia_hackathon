@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block title %}Field agent · Disaster relief on XRPL{% endblock %}
+{% block main %}
+<div class="phone">
+<h1>Field agent <span class="muted">{{ me.name }}</span></h1>
+<p class="muted">{{ me.organisation }}. Accredited in the programme's published rules; every report is signed with this agent's key.</p>
+{% if msg %}<p class="msg">{{ msg }}</p>{% endif %}
+{% if problem %}<p class="msg">Ground reports are not set up yet: {{ problem }}</p>{% endif %}
+<section>
+  <form method="get" action="/field">
+    <p><label>I am <select name="agent">{% for a in agents %}<option value="{{ a.name }}"{{ " selected" if a.name == me.name else "" }}>{{ a.name }}, {{ a.organisation }}</option>{% endfor %}</select></label></p>
+    <p><label>Disaster <select name="disaster">{% for d in disasters %}<option value="{{ d.id }}"{{ " selected" if current and d.id == current.id else "" }}>{{ d.id }} ({{ d.hazard }})</option>{% else %}<option value="">none attested yet</option>{% endfor %}</select></label>
+    <button class="ghost" type="submit">Change</button></p>
+  </form>
+</section>
+{% if current and not problem %}
+<section>
+  <h2>Report what you see <span class="muted">{{ current.id }}</span></h2>
+  {% if demo %}
+  <form method="post" action="/field/report">
+    <input type="hidden" name="agent" value="{{ me.name }}"><input type="hidden" name="disaster" value="{{ current.id }}">
+    <p><label>Zone <select name="zone" required>{% for z in zones %}<option value="{{ z.zone_code }}">{{ z.name }} ({{ z.zone_code }})</option>{% endfor %}</select></label></p>
+    <p><textarea name="text" rows="7" minlength="{{ min_chars }}" maxlength="{{ max_chars }}" required placeholder="What you saw or verified yourself, where, and how much of the zone it concerns. Any language."></textarea></p>
+    <button type="submit">Sign and send</button>
+  </form>
+  {% else %}<p class="muted">Sending is enabled in demo mode only: this prototype has no login, and the server signs for the agent.</p>{% endif %}
+  <p class="muted">Your report is read by a scorer that turns it into a damage estimate from 0 to 100. That estimate is one of three sources in the next review: it can raise the aid of a zone, never lower it, and an estimate far above the instruments is held for the council.</p>
+</section>
+<div data-refresh="/frag/field?agent={{ me.name|urlencode }}&amp;disaster={{ current.id|urlencode }}"></div>
+{% endif %}
+</div>
+{% endblock %}

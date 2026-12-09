@@ -1,0 +1,2 @@
+{% macro tx(hash, explorer) %}{% if hash %}<a class="tx" href="{{ explorer }}/transactions/{{ hash }}" target="_blank" rel="noopener noreferrer">{{ hash[:10] }}…</a>{% endif %}{% endmacro %}
+{% macro state(s) %}<span class="tag {{ s }}">{{ s|replace('_', ' ') }}</span>{% endmacro %}

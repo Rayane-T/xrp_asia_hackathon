@@ -1,0 +1,21 @@
+{% if status %}<p class="msg">{{ status }}</p>{% endif %}
+<section>
+  <h2>My reports</h2>
+  {% for r in reports %}
+  <div class="report-card">
+    <p><b>{{ r.zone_name }}</b> <span class="muted">{{ r.created_at.strftime("%H:%M:%S") }} · signed · sha256 {{ r.body_hash[:12] }}</span></p>
+    <p class="report">{{ r.body }}</p>
+    {% if r.state == 'received' %}<p class="muted">The scorer is reading it.</p>
+    {% elif r.state == 'scored' %}<p><span class="tag inform">damage estimate {{ "%g"|format(r.score) }} of 100</span> <span class="muted">{{ r.scorer }}</span></p><p class="muted">{{ r.reason }}</p>
+      <p class="muted">{% if r.set_aside %}Counted in review {{ r.review_block }}, which the council set aside.{% elif r.review_block %}Counted in review {{ r.review_block }}.{% else %}Waiting for the next review.{% endif %}</p>
+    {% elif r.state == 'unusable' %}<p><span class="tag reject">not usable</span> <span class="muted">{{ r.scorer }}</span></p><p class="muted">{{ r.reason }}</p>
+    {% else %}<p><span class="tag reject">could not be scored</span></p>{% endif %}
+  </div>
+  {% else %}<p class="muted">No report sent for this disaster yet.</p>{% endfor %}
+</section>
+<section>
+  <h2>What the committee decided</h2>
+  <table>
+    {% for t in timeline|reverse %}<tr><td>{{ t.label }}</td><td><span class="tag {{ 'reject' if 'held' in t.decision or 'refused' in t.decision or 'not ' in t.decision else 'accept' if t.escrows else 'inform' }}">{{ t.decision }}</span></td><td class="muted">{{ t.reason }}</td></tr>{% endfor %}
+  </table>
+</section>

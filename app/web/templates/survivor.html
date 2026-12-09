@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block main %}
+<h1>Household #{{ h.id }} <span class="muted">{{ h.zone_code }}</span></h1>
+{% if msg %}<p class="msg">{{ msg }}</p>{% endif %}
+<div data-refresh="/frag/survivor/{{ h.id }}"></div>
+<section>
+  <h2>Verify identity and claim</h2>
+  <form method="post" action="/survivor/{{ h.id }}/verify">
+    <p><label>National id <input type="text" name="national_id" value="{{ demo_id }}" maxlength="64" required></label></p>
+    <p><label><input type="checkbox" name="face_ok" checked> Face ID matched (simulated)</label></p>
+    <p><label><input type="checkbox" name="via_delegate"> Claim through the evacuation centre delegate</label></p>
+    <button type="submit">Verify and claim</button>
+  </form>
+  <p class="muted">The money can only arrive in this household's own wallet, whoever submits the claim.</p>
+</section>
+{% if demo %}
+<section>
+  <h2>No network: claim through nearby phones and relay boxes <span class="sim">simulated radio</span></h2>
+  <p class="muted">The phone signs the claim with no connection, using a Ticket it reserved on the ledger at enrolment, and seals it for the gateway. It hops between phones over Bluetooth Low Energy, then between fixed relay boxes over LoRa (school to town hall, about two kilometres) to the evacuation centre's gateway. A signed receipt comes back the same way. Relays cannot read, alter, replay or redirect anything.</p>
+  <form class="inline" method="post" action="/survivor/{{ h.id }}/offline"><button type="submit">Sign offline and send through the mesh</button></form>
+  <form class="inline" method="post" action="/survivor/{{ h.id }}/revoke"><button class="ghost" type="submit">Report this phone lost or stolen</button></form>
+</section>
+{% endif %}
+{% endblock %}

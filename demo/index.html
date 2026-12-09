@@ -1,0 +1,752 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Disaster relief on XRPL: interactive walkthrough</title>
+<style>
+:root{
+  --bg:#0c1320; --panel:#141d2d; --panel2:#19243a; --line:#273550; --ink:#e7edf6; --muted:#8e9db6;
+  --national:#4da3ff; --prefecture:#b48cff; --ngo:#ffb347; --ok:#3ddc97; --bad:#ff6b6b; --warn:#ffc857;
+}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{margin:0}
+body{font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--ink);background:var(--bg)}
+button,select{font:inherit}
+header{display:flex;gap:12px;align-items:center;flex-wrap:wrap;padding:12px 18px;border-bottom:1px solid var(--line);background:var(--panel)}
+header h1{font-size:17px;margin:0;font-weight:650}
+.simtag{font-size:12px;color:var(--warn);border:1px solid #6b5520;background:#2a2412;border-radius:999px;padding:2px 10px}
+header .sp{flex:1}
+.btn{padding:7px 14px;border-radius:8px;border:1px solid var(--line);background:var(--panel2);color:var(--ink);cursor:pointer;transition:background .15s,border-color .15s,transform .08s,opacity .15s}
+.btn:hover:not(:disabled){border-color:#4a618c;background:#203050}
+.btn:active:not(:disabled){transform:translateY(1px)}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.btn.primary{background:#1f6fd1;border-color:#3d8bea;color:#fff;font-weight:600}
+.btn.primary:hover:not(:disabled){background:#2a7de0}
+.btn.danger{border-color:#7a3340;color:#ffb3b3}
+.btn.small{padding:4px 10px;font-size:13px}
+.btn.on{background:#27406b;border-color:#4d7fd0}
+:focus-visible{outline:2px solid #7fb6ff;outline-offset:2px}
+
+.steps{display:flex;gap:6px;padding:10px 18px;overflow-x:auto}
+.step{flex:1;min-width:128px;padding:7px 10px;border-radius:8px;border:1px solid var(--line);color:var(--muted);background:var(--panel);font-size:13px;transition:all .3s;white-space:nowrap}
+.step b{display:inline-block;width:20px;height:20px;line-height:20px;text-align:center;border-radius:50%;background:#22304a;margin-right:6px;font-size:12px}
+.step.active{color:var(--ink);border-color:#3d8bea;background:#172a48}
+.step.active b{background:#1f6fd1;color:#fff}
+.step.done{color:#bfe9d5;border-color:#215c45}
+.step.done b{background:#1b6b4c;color:#fff}
+
+.stats{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;padding:0 18px 10px}
+.stat{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 12px;min-width:0}
+.stat span{display:block;color:var(--muted);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.stat b{font-size:19px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.stat small{color:var(--muted);font-weight:400;font-size:12px}
+.stat.clock .row{display:flex;gap:4px;align-items:center;flex-wrap:wrap}
+
+.layout{display:grid;grid-template-columns:290px minmax(0,1fr) 330px;gap:12px;padding:0 18px 18px;align-items:start}
+.col{display:grid;gap:12px;min-width:0}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px 14px;min-width:0}
+.card h2{font-size:13px;margin:0 0 8px;color:var(--muted);font-weight:600;text-transform:uppercase;letter-spacing:.05em}
+label.f{display:block;font-size:12px;color:var(--muted);margin:8px 0 3px}
+select{width:100%;padding:6px 8px;border-radius:7px;border:1px solid var(--line);background:#0f1828;color:var(--ink)}
+.seg{display:grid;grid-template-columns:repeat(2,1fr);gap:4px}
+.zrow{display:grid;grid-template-columns:86px 1fr;gap:6px;align-items:center;margin-bottom:4px}
+.zrow span{font-size:13px}
+.hint{font-size:12px;color:var(--muted);margin:6px 0 0}
+.caption{background:#13233d;border:1px solid #2c4a7a;border-radius:10px;padding:9px 14px;min-height:42px;display:flex;align-items:center;gap:10px;font-size:14px}
+.caption .dot{flex:none;width:9px;height:9px;border-radius:50%;background:#4da3ff}
+.caption.live .dot{animation:pulse 1s infinite}
+.caption.good{border-color:#215c45;background:#10291f}.caption.good .dot{background:var(--ok)}
+.caption.bad{border-color:#7a3340;background:#2a151b}.caption.bad .dot{background:var(--bad)}
+@keyframes pulse{50%{opacity:.25}}
+.stagewrap{overflow-x:auto;border-radius:12px;border:1px solid var(--line);background:var(--panel)}
+svg#stage{display:block;width:100%;min-width:640px;height:auto}
+svg text{fill:var(--ink);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+.t-muted{fill:var(--muted)!important}
+.box{fill:var(--panel2);stroke:var(--line);stroke-width:1;transition:stroke .3s,fill .3s,opacity .3s}
+.agent.accept .box{stroke:var(--ok)} .agent.reject .box{stroke:var(--bad)} .agent.silent{opacity:.5}
+.agent.thinking .box{stroke:#4da3ff}
+.zonebox{fill:#101a2b;stroke:var(--line);transition:stroke .4s,fill .4s}
+.zonebox.t1{stroke:#7a6a2a;fill:#17190f}.zonebox.t2{stroke:#8a5a22;fill:#1c160f}.zonebox.t3{stroke:#8a3030;fill:#1f1214}
+.hh{cursor:pointer}
+.hh .core{fill:#2b3a56;stroke:#40557c;stroke-width:1;transition:fill .4s,stroke .3s}
+.hh:hover .core{stroke:#fff}
+.hh.sel .halo{opacity:1}
+.hh .halo{fill:none;stroke:#fff;stroke-width:1.5;opacity:0;transition:opacity .2s}
+.hh.paid .core{fill:var(--ok);stroke:#bff5df}
+.hh.hold .core{fill:#3a3114;stroke:var(--warn);stroke-dasharray:3 2}
+.hh.rejected .core{fill:#3a1a1e;stroke:var(--bad);stroke-dasharray:3 2}
+.hh.shake{animation:shake .4s}
+@keyframes shake{20%{transform:translateX(-3px)}40%{transform:translateX(3px)}60%{transform:translateX(-2px)}80%{transform:translateX(2px)}}
+.ring{fill:none;stroke-width:2.6;transition:opacity .4s}
+.pip{fill:#22304a;stroke:#40557c;transition:fill .3s,stroke .3s}
+.pip.on{fill:var(--ok);stroke:#bff5df}
+.chk{fill:#2b3a56;transition:fill .25s}.chk.ok{fill:var(--ok)}.chk.no{fill:var(--bad)}
+.link{stroke:#273550;stroke-width:1.2;fill:none}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--muted);padding:8px 12px;border-top:1px solid var(--line)}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px;vertical-align:-1px}
+
+.tabs{display:flex;gap:4px;margin-bottom:8px}
+.log{max-height:300px;overflow:auto;font-size:12.5px;display:grid;gap:5px;align-content:start}
+.log .e{padding:5px 8px;border-radius:7px;background:#101a2b;border:1px solid #1f2c45;animation:in .3s}
+@keyframes in{from{opacity:0;transform:translateY(-4px)}}
+.tag{display:inline-block;font:600 11px ui-monospace,Menlo,Consolas,monospace;padding:1px 6px;border-radius:5px;margin-right:6px;background:#22304a;color:#cfe0ff}
+.tag.INFORM,.tag.PROPOSE{background:#17355f;color:#bcd9ff}
+.tag.ACCEPT,.tag.EscrowFinish,.tag.OracleSet{background:#14493a;color:#bff5df}
+.tag.REJECT,.tag.Clawback,.tag.refused{background:#5a2029;color:#ffc9c9}
+.tag.EscrowCancel{background:#4a3a14;color:#ffe2a6}
+.empty{color:var(--muted);font-size:13px}
+table{width:100%;border-collapse:collapse;font-size:13px}
+td,th{padding:4px 4px;text-align:left;border-bottom:1px solid #1f2c45;vertical-align:top}
+th{color:var(--muted);font-weight:600;font-size:12px}
+td.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.pill{display:inline-block;white-space:nowrap;font-size:11px;padding:1px 7px;border-radius:999px;border:1px solid var(--line)}
+.pill.open{color:#bcd9ff;border-color:#2c4a7a}.pill.released{color:var(--ok);border-color:#215c45}.pill.cancelled{color:var(--warn);border-color:#6b5520}
+.acts{display:grid;gap:6px;margin-top:10px}
+.flow{list-style:none;padding:0;margin:10px 0 0;display:grid;gap:4px;font-size:12.5px}
+.flow li{padding-left:20px;position:relative;color:var(--muted)}
+.flow li::before{content:"";position:absolute;left:4px;top:6px;width:8px;height:8px;border-radius:50%;background:#40557c}
+.flow li.ok{color:var(--ink)}.flow li.ok::before{background:var(--ok)}
+.flow li.no{color:#ffc9c9}.flow li.no::before{background:var(--bad)}
+.phone{border:2px solid #3a4d74;border-radius:26px;background:#0a101b;padding:8px 10px 12px;max-width:320px;margin:0 auto;box-shadow:0 8px 24px rgba(0,0,0,.35)}
+.phone .bar{display:flex;justify-content:space-between;font-size:11px;color:var(--muted);padding:2px 10px 6px}
+.phone .bar .off{color:var(--bad)}.phone .bar .onl{color:var(--ok)}
+.phone .who{font-size:13px}.phone .bal{font-size:13px;color:var(--muted);margin:4px 0 8px}.phone .bal b{font-size:22px;color:var(--ink);font-variant-numeric:tabular-nums}
+.phone h3{font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);margin:10px 0 5px;font-weight:600}
+.notes{display:grid;gap:5px;max-height:230px;overflow:auto}
+.note{border-radius:12px;background:#17233a;border:1px solid #26385a;padding:6px 10px;font-size:12.5px;line-height:1.35}
+.note.new{animation:pop .45s}
+@keyframes pop{from{opacity:0;transform:translateY(-8px) scale(.97)}}
+.note time{display:block;font-size:10.5px;color:var(--muted)}
+.note.act{border-color:#3d8bea;background:#12284a}.note.good{border-color:#215c45;background:#10291f}.note.bad{border-color:#7a3340;background:#2a151b}.note.warn{border-color:#6b5520;background:#2a2412}
+.badge{fill:#4da3ff;stroke:#0c1320;stroke-width:1.5}
+.lay{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:5px}
+.foot{padding:0 18px 22px;color:var(--muted);font-size:12px;max-width:980px}
+@media (max-width:1180px){.layout{grid-template-columns:270px minmax(0,1fr)}.col.right{grid-column:1/-1;grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:820px){.layout{grid-template-columns:minmax(0,1fr)}.col.right{grid-template-columns:minmax(0,1fr)}.stats{grid-template-columns:repeat(2,minmax(0,1fr))}.stat.clock{grid-column:1/-1}}
+@media (prefers-reduced-motion:reduce){*{animation-duration:.01s!important;transition-duration:.01s!important}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Disaster relief on XRPL</h1>
+  <span class="simtag" title="The rules, fusion and agent checks are re-implemented in this page from rules.yaml and app/oracle. Nothing here talks to a ledger.">Browser simulation · no ledger connection</span>
+  <span class="sp"></span>
+  <button class="btn primary" id="tourBtn">▶ Guided demo</button>
+  <button class="btn" id="resetBtn">Reset</button>
+</header>
+
+<nav class="steps" aria-label="Phases">
+  <div class="step active" data-s="1"><b>1</b>Disaster</div>
+  <div class="step" data-s="2"><b>2</b>Oracle committee</div>
+  <div class="step" data-s="3"><b>3</b>Escrows locked</div>
+  <div class="step" data-s="4"><b>4</b>Claims</div>
+  <div class="step" data-s="5"><b>5</b>Expiry and audit</div>
+</nav>
+
+<div class="stats">
+  <div class="stat"><span>Locked in escrow</span><b id="sLocked">0</b> <small>RLUSD</small></div>
+  <div class="stat"><span>Paid to survivors</span><b id="sPaid">0</b> <small>RLUSD</small></div>
+  <div class="stat"><span>Returned to donors</span><b id="sBack">0</b> <small>RLUSD</small></div>
+  <div class="stat"><span>Clawed back after fraud</span><b id="sClaw">0</b> <small>RLUSD</small></div>
+  <div class="stat clock"><span>Ledger clock (seconds stand for days)</span>
+    <div class="row"><b id="sClock">0 s</b>
+      <button class="btn small" data-speed="0" title="Pause">❚❚</button>
+      <button class="btn small on" data-speed="1">×1</button>
+      <button class="btn small" data-speed="5">×5</button>
+      <button class="btn small" data-speed="20">×20</button></div>
+  </div>
+</div>
+
+<div class="layout">
+  <div class="col left">
+    <section class="card">
+      <h2>1 · Disaster scenario</h2>
+      <label class="f">Hazard</label>
+      <div class="seg" id="hazards"></div>
+      <label class="f" id="measureLbl">Measured level per zone</label>
+      <div id="zones"></div>
+      <label class="f" for="scenario">What goes wrong in the oracle</label>
+      <select id="scenario">
+        <option value="normal">Nothing: three sources agree</option>
+        <option value="silent_source">Reports source is offline</option>
+        <option value="faulty_sensor" selected>Confirmation sensor is broken</option>
+        <option value="lone_alarm">Only one source raises the alarm</option>
+        <option value="dishonest">Coordinator inflates the scores</option>
+      </select>
+      <p class="hint" id="scenarioHint"></p>
+      <div class="acts"><button class="btn primary" id="goBtn">Declare the disaster</button></div>
+    </section>
+    <section class="card">
+      <h2>Fraud after payout</h2>
+      <div id="fraud" class="empty">Pay a household, then make it forward its aid to an unknown wallet. Two such transfers trigger a flag.</div>
+    </section>
+  </div>
+
+  <div class="col mid">
+    <div class="caption" id="caption"><span class="dot"></span><span id="capText">Pick a scenario and declare the disaster, or press “Guided demo”.</span></div>
+    <div class="stagewrap">
+      <svg id="stage" viewBox="0 0 900 730" role="img" aria-label="Oracle committee, vault and households"></svg>
+      <div class="legend">
+        <span><i style="background:var(--national)"></i>National layer</span>
+        <span><i style="background:var(--prefecture)"></i>Prefecture layer</span>
+        <span><i style="background:var(--ngo)"></i>NGO layer</span>
+        <span><i style="background:var(--ok)"></i>Paid household</span>
+        <span>A ring is one escrow. It shrinks as its window runs out. Click a household.</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="col right">
+    <section class="card">
+      <h2>Survivor's phone</h2>
+      <div id="inspector" class="empty">Select a household on the map to see what it sees on its phone.</div>
+    </section>
+    <section class="card">
+      <div class="tabs">
+        <button class="btn small on" data-tab="msgs">Messages</button>
+        <button class="btn small" data-tab="txs">Ledger</button>
+        <span style="flex:1"></span>
+        <button class="btn small" id="auditBtn" disabled title="Re-check every escrow against the rules, from the transaction list alone">Run audit</button>
+      </div>
+      <div class="log" id="msgs"><div class="empty">Signed messages between the oracle agents appear here.</div></div>
+      <div class="log" id="txs" hidden><div class="empty">Transactions the system would submit appear here.</div></div>
+      <div id="auditOut"></div>
+    </section>
+  </div>
+</div>
+<p class="foot">This page re-implements the project's rules (<code>rules.yaml</code>), score fusion, agent checks, allocation and mesh flooding in JavaScript so the flow can be explored without a node. Sources, identity check and radio are simulated in the real system too. The two-tier mesh, the sealing of claims, the signed receipt and the revocation of a lost phone are implemented in <code>app/offline/</code>, with both radios simulated. Nothing has run on a phone or a relay box. The ledger-backed version is the dashboard in <code>app/api/main.py</code>.</p>
+
+<script>
+"use strict";
+/* ---------------------------------------------------------------- rules (mirrors rules.yaml) */
+const RULES = {
+  hazards: {
+    earthquake: {label:"Earthquake", measure:"seismic intensity (shindo)", sources:["Wellbian","Wellbian","Field reports (LLM)"],
+      weights:{primary:.5,confirm:.3,reports:.2},
+      levels:[["5-","shindo 5-",50],["5+","shindo 5+",60],["6-","shindo 6-",70],["6+","shindo 6+",85],["7","shindo 7",100]]},
+    flood: {label:"Flood", measure:"rain in 24 hours (mm)", sources:["Wellbian","Wellbian","Field reports (LLM)"],
+      weights:{primary:.45,confirm:.35,reports:.2}, scale:[[100,20],[150,40],[250,60],[400,80],[600,100]],
+      levels:[["150","150 mm in 24 h"],["250","250 mm in 24 h"],["400","400 mm in 24 h"],["600","600 mm in 24 h"]]},
+    cyclone: {label:"Cyclone", measure:"maximum sustained wind (m/s)", sources:["Wellbian","Wellbian","Field reports (LLM)"],
+      weights:{primary:.5,confirm:.3,reports:.2}, scale:[[17,10],[25,40],[33,60],[44,80],[54,100]],
+      levels:[["25","25 m/s (storm)"],["33","33 m/s (strong typhoon)"],["44","44 m/s (very strong)"],["54","54 m/s (violent)"]]},
+    heatwave: {label:"Heatwave", measure:"wet-bulb globe temperature (°C)", sources:["Wellbian","Wellbian","Field reports (LLM)"],
+      weights:{primary:.5,confirm:.35,reports:.15}, scale:[[28,20],[31,45],[33,65],[35,85],[37,100]],
+      levels:[["31","WBGT 31 (severe warning)"],["33","WBGT 33 (heat stroke alert)"],["35","WBGT 35 (special alert)"],["37","WBGT 37"]]}
+  },
+  tiers:[{min:40,tier:1,mult:1},{min:60,tier:2,mult:1.5},{min:80,tier:3,mult:2}],
+  perExtraMember:.25, maxFactor:2, repeatTopup:.2,
+  donors:{
+    NATIONAL:{label:"National", color:"var(--national)", funding:100000, where:z=>z.startsWith("JP"), who:null, minTier:1, base:500, cap:2000, window:180, days:30},
+    PREFECTURE:{label:"Prefecture", color:"var(--prefecture)", funding:30000, where:z=>z.startsWith("JP-17"), who:null, minTier:1, base:200, cap:800, window:120, days:14},
+    NGO:{label:"NGO", color:"var(--ngo)", funding:20000, where:()=>true, who:["elderly","child","disabled"], minTier:2, base:300, cap:600, window:60, days:7}
+  },
+  posthoc:{minSources:2, minAmount:100}
+};
+const LAYERS = Object.keys(RULES.donors);
+const ZONES = [["JP-17-201","Kanazawa"],["JP-17-202","Nanao"],["JP-17-204","Wajima"],["JP-17-205","Suzu"],["JP-17-463","Noto"],["JP-13-101","Chiyoda"]];
+const ZNAME = Object.fromEntries(ZONES);
+/* Same 35 synthetic households as app/registry.py (seed 17): id, zone, members, category, prior disasters. */
+const RAW = [[1,"JP-17-202",1,"disabled",0],[2,"JP-17-204",5,"elderly",0],[3,"JP-17-205",1,"disabled",0],[4,"JP-17-463",3,"none",0],[5,"JP-13-101",4,"elderly",0],[6,"JP-17-201",1,"elderly",0],[7,"JP-17-202",2,"elderly",0],[8,"JP-17-204",1,"elderly",0],[9,"JP-17-205",4,"elderly",0],[10,"JP-17-463",1,"none",0],[11,"JP-13-101",1,"none",0],[12,"JP-17-201",4,"none",0],[13,"JP-17-202",2,"elderly",1],[14,"JP-17-204",1,"none",0],[15,"JP-17-205",2,"none",0],[16,"JP-17-463",3,"none",0],[17,"JP-13-101",5,"none",0],[18,"JP-17-201",3,"elderly",1],[19,"JP-17-202",2,"disabled",0],[20,"JP-17-204",1,"disabled",0],[21,"JP-17-205",3,"none",0],[22,"JP-17-463",2,"elderly",0],[23,"JP-13-101",3,"child",0],[24,"JP-17-201",3,"elderly",1],[25,"JP-17-202",1,"disabled",1],[26,"JP-17-204",2,"none",0],[27,"JP-17-205",5,"none",0],[28,"JP-17-463",5,"none",1],[29,"JP-13-101",3,"none",0],[30,"JP-17-201",2,"none",0],
+  [31,"JP-17-202",1,"disabled",0,"rejected","duplicate identity: same national id as household 1"],
+  [32,"JP-17-204",1,"none",0,"hold","address stacking: more than 3 households at one address"],[33,"JP-17-204",1,"none",0,"hold","address stacking: more than 3 households at one address"],[34,"JP-17-204",1,"none",0,"hold","address stacking: more than 3 households at one address"],[35,"JP-17-204",1,"none",0,"hold","address stacking: more than 3 households at one address"]];
+const TRIGGER = 40, OUTLIER = 30, DISSENT = 30;
+const ROLES = ["primary","confirm","reports"];
+const AGENT_NAMES = {primary:"Agent A",confirm:"Agent B",reports:"Agent C"};
+const SCEN_HINT = {
+  normal:"Each source has its own measurement noise. All three should sign.",
+  silent_source:"A missing reading is an abstention, never a zero. Two agents remain, and two are enough.",
+  faulty_sensor:"One source reads almost nothing. It is set aside as an outlier and its agent refuses to sign. The other two decide.",
+  lone_alarm:"One source reports maximum damage, the other two see nothing. One agent alone must never trigger a payout.",
+  dishonest:"The coordinator proposes scores 25 points higher than the fusion. Every agent recomputes and refuses."
+};
+
+/* ---------------------------------------------------------------- pure logic */
+function mulberry(a){return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+const r1 = x => Math.round(x*10)/10, r2 = x => Math.round(x*100)/100;
+function measureSub(h, v){const s=RULES.hazards[h].scale; if(v<s[0][0])return 0;
+  for(let i=0;i<s.length-1;i++){const[x0,y0]=s[i],[x1,y1]=s[i+1]; if(v<=x1) return r1(y0+(y1-y0)*(v-x0)/(x1-x0));} return s[s.length-1][1];}
+function levelSub(h, key){const lv=RULES.hazards[h].levels.find(l=>l[0]===key); if(!lv)return 0; return lv[2]!==undefined?lv[2]:measureSub(h,+lv[0]);}
+function fuse(sub, w){ // sub: role -> score or undefined
+  let present=Object.entries(sub).filter(([,s])=>s!==undefined&&s!==null);
+  if(present.length<2) return {score:null,used:[]};
+  const vals=present.map(p=>p[1]).sort((a,b)=>a-b);
+  if(vals.length===2){ if(vals[1]-vals[0]>OUTLIER) return {score:null,used:[]}; }
+  else { const med=vals[1]; present=present.filter(([,s])=>Math.abs(s-med)<=OUTLIER); if(present.length<2) return {score:null,used:[]}; }
+  const tw=present.reduce((a,[r])=>a+w[r],0);
+  return {score:r2(present.reduce((a,[r,s])=>a+w[r]*s,0)/tw), used:present.map(p=>p[0])};
+}
+function zoneScores(readings, w){const zs=new Set(); for(const r of ROLES) if(readings[r]) Object.keys(readings[r]).forEach(z=>zs.add(z));
+  const out={}; [...zs].sort().forEach(z=>{const f=fuse(Object.fromEntries(ROLES.map(r=>[r,readings[r]?readings[r][z]:undefined])),w); if(f.score!==null) out[z]=f.score;}); return out;}
+function simulate(hazard, zoneLevel, scenario, rng){
+  const truth={}; for(const z in zoneLevel) truth[z]=levelSub(hazard,zoneLevel[z]);
+  const spread={primary:0,confirm:4,reports:7}, rd={};
+  for(const role of ROLES){rd[role]={}; for(const z in truth) rd[role][z]=r1(Math.min(Math.max(truth[z]+(rng()*2-1)*spread[role],0),100));}
+  if(scenario==="silent_source") delete rd.reports;
+  else if(scenario==="faulty_sensor") for(const z in truth) rd.confirm[z]=r1(rng()*8);
+  else if(scenario==="lone_alarm") for(const z in truth){rd.primary[z]=r1(rng()*10); rd.confirm[z]=r1(rng()*10); rd.reports[z]=100;}
+  return rd;
+}
+/* An agent's own decision. Returns {reason, failed} where failed is the index of the check that failed. */
+function objection(role, readings, proposed, w){
+  const own=readings[role]; if(!own) return {reason:"my source is silent; I abstain", failed:-1};
+  const re=zoneScores(readings,w), a=Object.keys(re), b=Object.keys(proposed);
+  if(a.length!==b.length || a.some(z=>proposed[z]===undefined||Math.abs(re[z]-proposed[z])>.01))
+    return {reason:"proposed scores are not the fusion of the published readings", failed:1};
+  const payable=b.filter(z=>proposed[z]>=TRIGGER).sort();
+  if(!payable.length) return {reason:"no zone reaches the trigger", failed:3};
+  for(const z of payable){const v=own[z]; if(v===undefined||v<TRIGGER) return {reason:`my source does not support a payout in ${ZNAME[z]} (${v===undefined?"no reading":v}, trigger ${TRIGGER})`, failed:3};}
+  for(const z of b.sort()){const v=own[z]; if(v!==undefined&&Math.abs(v-proposed[z])>DISSENT) return {reason:`my source contradicts the fused score in ${ZNAME[z]} (${v} against ${proposed[z]})`, failed:3};}
+  return {reason:"", failed:null};
+}
+function tierFor(score){let best={tier:0,mult:0}; for(const t of RULES.tiers) if(score>=t.min) best=t; return best;}
+function allocate(h, score){
+  const t=tierFor(score); if(!t.tier) return [];
+  const factor=Math.min(1+RULES.perExtraMember*Math.max(h.members-1,0),RULES.maxFactor), topup=1+(h.prior>=1?RULES.repeatTopup:0), out=[];
+  for(const layer of LAYERS){const d=RULES.donors[layer];
+    if(t.tier<d.minTier||!d.where(h.zone)||(d.who&&!d.who.includes(h.category))) continue;
+    const wanted=d.base*t.mult*factor*topup, amount=Math.floor(Math.min(wanted,d.cap)*100+1e-6)/100;
+    if(amount>0) out.push({layer,amount,tier:t.tier,mult:t.mult,factor,topup,capped:wanted>d.cap,window:d.window});}
+  return out;
+}
+/* Mesh flooding, same algorithm as app/offline/mesh.py: TTL, duplicate suppression, retransmission rounds.
+   Two tiers here: Bluetooth between phones, then long-range radio (LoRa) between fixed relay boxes. */
+const MESH={
+  nodes:{survivor:{p:[20,84],k:"phone",l:"this phone"},neighbour:{p:[74,40],k:"phone",l:"neighbour"},passer:{p:[74,128],k:"phone",l:"passer-by"},
+    school:{p:[138,84],k:"relay",l:"school box"},townhall:{p:[206,84],k:"relay",l:"town hall roof",up:1},gateway:{p:[274,84],k:"gw",l:"gateway"}},
+  links:[["survivor","neighbour","ble"],["survivor","passer","ble"],["neighbour","passer","ble"],["neighbour","school","ble"],["passer","school","ble"],
+    ["school","townhall","lora"],["townhall","gateway","lora"]],  // same map as demo_mesh() in app/offline/mesh.py
+  loss:{ble:.3,lora:.05}
+};
+const MESH_ADJ={}; for(const [a,b,k] of MESH.links){(MESH_ADJ[a]=MESH_ADJ[a]||[]).push([b,k]); (MESH_ADJ[b]=MESH_ADJ[b]||[]).push([a,k]);}
+function flood(frames, src, dst, rng){const hops=[], got=new Set();
+  for(let round=1;round<=8;round++){const seen={[src]:new Set()}, q=[]; for(let i=0;i<frames;i++){q.push([src,i,8]); seen[src].add(i);}
+    while(q.length){const[s,i,ttl]=q.shift(); if(!ttl) continue;
+      for(const [r,kind] of MESH_ADJ[s]){ if(seen[r]&&seen[r].has(i)) continue; const ok=rng()>=MESH.loss[kind]; hops.push({round,s,r,i,ok,kind}); if(!ok) continue;
+        (seen[r]=seen[r]||new Set()).add(i); if(r===dst){got.add(i); if(got.size===frames) return {hops,arrived:true,round};} else q.push([r,i,ttl-1]);}}}
+  return {hops,arrived:false,round:8};}
+
+/* ---------------------------------------------------------------- state */
+const FAST = new URLSearchParams(location.search).has("fast") ? 12 : 1;
+const REDUCED = matchMedia("(prefers-reduced-motion: reduce)").matches;
+let S, runId = 0, seedCounter = 17;
+function freshState(){return {
+  phase:"idle", hazard:S?S.hazard:"earthquake", levels:S?S.levels:null, busy:false, touring:false,
+  time:0, speed:1, clockOn:false, selected:null, scores:{}, escrows:[], txs:[], collector:{total:0,from:[],flagged:false,frozen:false}, clawed:0,
+  households:RAW.map(r=>({id:r[0],zone:r[1],members:r[2],category:r[3],prior:r[4],status:r[5]||"active",reason:r[6]||"",verified:false,balance:0,forwarded:0,flow:[],notes:[],seen:0,unread:0,offline:false}))
+};}
+const $ = s => document.querySelector(s);
+const fmt = n => n.toLocaleString("en-US",{maximumFractionDigits:2});
+class Cancelled extends Error{}
+function sleep(ms){const id=runId; return new Promise((res,rej)=>setTimeout(()=>id===runId?res():rej(new Cancelled()), (REDUCED?ms*.4:ms)/FAST));}
+
+/* ---------------------------------------------------------------- svg scene */
+const NS="http://www.w3.org/2000/svg", stage=$("#stage");
+function el(tag, attrs, parent, text){const e=document.createElementNS(NS,tag); for(const k in attrs) e.setAttribute(k,attrs[k]); if(text!==undefined) e.textContent=text; (parent||stage).appendChild(e); return e;}
+const AG = {primary:{x:20},confirm:{x:320},reports:{x:620}}, AW=260, AH=150, AY=12;
+const CO = {x:320,y:200,w:260,h:84}, LE={x:620,y:200,w:260,h:84}, OUT={x:20,y:200,w:260,h:84};
+const VAULT={x:14,y:312,w:186}, ZB={x0:212,y0:312,w:222,h:200,gap:8};
+let G={};
+function buildScene(){
+  stage.textContent=""; G={agents:{},zones:{},hh:{},vault:{}};
+  G.links=el("g",{});
+  for(const r of ROLES){const a=AG[r]; el("path",{class:"link",d:`M${a.x+AW/2} ${AY+AH} L${CO.x+CO.w/2} ${CO.y}`},G.links);}
+  el("path",{class:"link",d:`M${CO.x+CO.w} ${CO.y+CO.h/2} L${LE.x} ${LE.y+LE.h/2}`},G.links);
+  ROLES.forEach((r,i)=>{const a=AG[r], g=el("g",{class:"agent"});
+    el("rect",{class:"box",x:a.x,y:AY,width:AW,height:AH,rx:10},g);
+    el("text",{x:a.x+12,y:AY+22,"font-size":14,"font-weight":650},g,AGENT_NAMES[r]);
+    el("text",{x:a.x+AW-12,y:AY+22,"font-size":11,"text-anchor":"end",class:"t-muted"},g,["primary source","confirmation source","reports source"][i]);
+    const src=el("text",{x:a.x+12,y:AY+40,"font-size":12,class:"t-muted"},g,"");
+    const rd=[0,1,2,3].map(k=>el("text",{x:a.x+12+(k%2)*124,y:AY+62+Math.floor(k/2)*17,"font-size":12.5},g,""));
+    const chk=["signatures","fusion","transaction","own source"].map((t,k)=>{const cx=a.x+16+[0,60,104,168][k]; el("text",{x:cx+8,y:AY+111,"font-size":9.5,class:"t-muted"},g,t); return el("circle",{class:"chk",cx,cy:AY+107.5,r:3.5},g);});
+    const st=[el("text",{x:a.x+12,y:AY+128,"font-size":11.5},g,""),el("text",{x:a.x+12,y:AY+142,"font-size":11.5},g,"")];
+    G.agents[r]={g,src,rd,chk,st};});
+  let g=el("g",{}); el("rect",{class:"box",x:CO.x,y:CO.y,width:CO.w,height:CO.h,rx:10},g);
+  el("text",{x:CO.x+12,y:CO.y+21,"font-size":14,"font-weight":650},g,"Coordinator");
+  el("text",{x:CO.x+CO.w-12,y:CO.y+21,"font-size":11,"text-anchor":"end",class:"t-muted"},g,"not trusted");
+  G.co=[0,1,2].map(k=>el("text",{x:CO.x+12,y:CO.y+41+k*16,"font-size":12},g,"")); G.coG=g; G.coBox=g.firstChild;
+  g=el("g",{}); el("rect",{class:"box",x:LE.x,y:LE.y,width:LE.w,height:LE.h,rx:10},g); G.leBox=g.firstChild;
+  el("text",{x:LE.x+12,y:LE.y+21,"font-size":14,"font-weight":650},g,"Ledger: committee account");
+  el("text",{x:LE.x+12,y:LE.y+40,"font-size":12,class:"t-muted"},g,"master key disabled · signer quorum 2 of 3");
+  G.pips=[0,1,2].map(k=>el("circle",{class:"pip",cx:LE.x+20+k*22,cy:LE.y+62,r:7},g));
+  G.leTxt=el("text",{x:LE.x+84,y:LE.y+66,"font-size":12},g,"no attestation");
+  g=el("g",{}); el("rect",{class:"box",x:OUT.x,y:OUT.y,width:OUT.w,height:OUT.h,rx:10},g); G.outBox=g.firstChild;
+  el("text",{x:OUT.x+12,y:OUT.y+21,"font-size":14,"font-weight":650},g,"Protocol");
+  G.out=[0,1,2].map(k=>el("text",{x:OUT.x+12,y:OUT.y+41+k*16,"font-size":12,class:"t-muted"},g,["1  INFORM: signed readings","2  PROPOSE: one fused attestation","3  ACCEPT or REJECT, with a reason"][k]));
+  // vault
+  g=el("g",{}); el("rect",{class:"zonebox",x:VAULT.x,y:ZB.y0,width:VAULT.w,height:ZB.h*2+ZB.gap,rx:10},g);
+  el("text",{x:VAULT.x+12,y:ZB.y0+22,"font-size":13.5,"font-weight":650},g,"Vault (RLUSD)");
+  el("text",{x:VAULT.x+12,y:ZB.y0+38,"font-size":11,class:"t-muted"},g,"one share per donor layer");
+  LAYERS.forEach((L,i)=>{const d=RULES.donors[L], y=ZB.y0+58+i*118;
+    el("circle",{cx:VAULT.x+18,cy:y+5,r:5,fill:d.color},g);
+    el("text",{x:VAULT.x+30,y:y+10,"font-size":13,"font-weight":600},g,d.label);
+    const avail=el("text",{x:VAULT.x+12,y:y+32,"font-size":15,"font-weight":650},g,"");
+    el("rect",{x:VAULT.x+12,y:y+40,width:VAULT.w-24,height:7,rx:3.5,fill:"#22304a"},g);
+    const bar=el("rect",{x:VAULT.x+12,y:y+40,width:VAULT.w-24,height:7,rx:3.5,fill:d.color},g); bar.style.transition="width .5s";
+    const l1=el("text",{x:VAULT.x+12,y:y+63,"font-size":11,class:"t-muted"},g,""), l2=el("text",{x:VAULT.x+12,y:y+78,"font-size":11,class:"t-muted"},g,"");
+    el("text",{x:VAULT.x+12,y:y+93,"font-size":10.5,class:"t-muted"},g,`window ${d.window} s here, ${d.days} days real`);
+    G.vault[L]={avail,bar,l1,l2,px:VAULT.x+VAULT.w-10,py:y+43};});
+  // zones and households
+  ZONES.forEach(([code,name],i)=>{const x=ZB.x0+(i%3)*(ZB.w+ZB.gap), y=ZB.y0+Math.floor(i/3)*(ZB.h+ZB.gap), g=el("g",{});
+    const box=el("rect",{class:"zonebox",x,y,width:ZB.w,height:ZB.h,rx:10},g);
+    el("text",{x:x+12,y:y+22,"font-size":13.5,"font-weight":650},g,name);
+    el("text",{x:x+12,y:y+38,"font-size":10.5,class:"t-muted"},g,code);
+    const score=el("text",{x:x+ZB.w-12,y:y+22,"font-size":12.5,"text-anchor":"end","font-weight":600},g,""), tier=el("text",{x:x+ZB.w-12,y:y+38,"font-size":11,"text-anchor":"end",class:"t-muted"},g,"");
+    G.zones[code]={box,score,tier};
+    S.households.filter(h=>h.zone===code).forEach((h,k)=>{const cx=x+31+(k%5)*40, cy=y+82+Math.floor(k/5)*52;
+      const hg=el("g",{class:"hh",tabindex:0,role:"button","aria-label":`Household ${h.id}, ${name}`});
+      hg.style.transformBox="fill-box"; hg.style.transformOrigin="center";
+      el("circle",{cx,cy,r:19.5,fill:"transparent"},hg); el("circle",{class:"halo",cx,cy,r:19.5},hg);
+      const rings={}; LAYERS.forEach((L,j)=>{const r=9.5+j*3.6, c=el("circle",{class:"ring",cx,cy,r,stroke:RULES.donors[L].color,transform:`rotate(-90 ${cx} ${cy})`,opacity:0},hg); rings[L]={c,len:2*Math.PI*r};});
+      el("circle",{class:"core",cx,cy,r:6},hg); const badge=el("circle",{class:"badge",cx:cx+13,cy:cy-13,r:4,display:"none"},hg);
+      el("text",{x:cx,y:cy+33,"font-size":9.5,"text-anchor":"middle",class:"t-muted"},hg,"#"+h.id);
+      el("title",{},hg,`Household ${h.id}: ${h.members} member(s), ${h.category==="none"?"no priority category":h.category}`);
+      hg.addEventListener("click",()=>select(h.id)); hg.addEventListener("keydown",e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();select(h.id);}});
+      G.hh[h.id]={g:hg,cx,cy,rings,badge};});});
+  G.fx=el("g",{"pointer-events":"none"});
+}
+function fly(x1,y1,x2,y2,o={}){ // animated dot, optionally with a label; resolves on arrival
+  const id=runId, dur=(o.dur||700)/FAST*(REDUCED?.3:1), g=el("g",{},o.parent||G.fx), c=el("circle",{r:o.r||4,fill:o.color||"#4da3ff"},g);
+  let lbl=null; if(o.label){lbl=el("text",{"font-size":10,"font-weight":700,"text-anchor":"middle"},g,o.label); lbl.style.fill=o.color||"#4da3ff";}
+  const bend=o.bend||0, mx=(x1+x2)/2-(y2-y1)*bend, my=(y1+y2)/2+(x2-x1)*bend, t0=performance.now();
+  return new Promise(res=>{(function step(now){
+    if(id!==runId){g.remove(); return res();}
+    let t=Math.min((now-t0)/dur,1); if(o.stopAt&&t>=o.stopAt){c.setAttribute("fill","#ff6b6b"); g.style.transition="opacity .3s"; g.style.opacity=0; setTimeout(()=>g.remove(),300); return res();}
+    const e=t<.5?2*t*t:1-Math.pow(-2*t+2,2)/2, u=1-e, x=u*u*x1+2*u*e*mx+e*e*x2, y=u*u*y1+2*u*e*my+e*e*y2;
+    c.setAttribute("cx",x); c.setAttribute("cy",y); if(lbl){lbl.setAttribute("x",x); lbl.setAttribute("y",y-8);}
+    if(t<1) requestAnimationFrame(step); else {g.remove(); res();}
+  })(t0);});
+}
+function pulse(node,color){node.style.stroke=color; node.style.strokeWidth=2.5; setTimeout(()=>{node.style.stroke="";node.style.strokeWidth="";},600);}
+function wrap(s,n){if(s.length<=n) return [s,""]; let i=s.lastIndexOf(" ",n); if(i<8) i=n; let b=s.slice(i+1); if(b.length>n) b=b.slice(0,n-1)+"…"; return [s.slice(0,i),b];}
+const agentAnchor = r => [AG[r].x+AW/2, AY+AH], coTop=[CO.x+CO.w/2, CO.y];
+
+/* ---------------------------------------------------------------- rendering */
+function caption(text, kind){const c=$("#caption"); c.className="caption"+(kind?" "+kind:""); $("#capText").textContent=text;}
+function setStep(n){document.querySelectorAll(".step").forEach(s=>{const k=+s.dataset.s; s.className="step"+(k<n?" done":k===n?" active":"");});}
+function logMsg(perf, sender, text){const box=$("#msgs"); if(box.querySelector(".empty")) box.textContent=""; const d=document.createElement("div"); d.className="e";
+  const t=document.createElement("span"); t.className="tag "+perf; t.textContent=perf; const b=document.createElement("b"); b.textContent=sender+" "; d.append(t,b,document.createTextNode(text)); box.prepend(d);}
+function logTx(type, text, data){const box=$("#txs"); if(box.querySelector(".empty")) box.textContent=""; S.txs.push({type,t:Math.floor(S.time),...data});
+  const d=document.createElement("div"); d.className="e"; const t=document.createElement("span"); t.className="tag "+type; t.textContent=type; d.append(t,document.createTextNode(text)); box.prepend(d);}
+function showTab(name){document.querySelectorAll("[data-tab]").forEach(b=>b.classList.toggle("on",b.dataset.tab===name)); $("#msgs").hidden=name!=="msgs"; $("#txs").hidden=name!=="txs";}
+function renderStats(){
+  const sum=st=>S.escrows.filter(e=>e.state===st).reduce((a,e)=>a+e.amount,0);
+  $("#sLocked").textContent=fmt(sum("open")); $("#sPaid").textContent=fmt(sum("released")); $("#sBack").textContent=fmt(sum("cancelled")); $("#sClaw").textContent=fmt(S.clawed);
+  $("#sClock").textContent=Math.floor(S.time)+" s";
+  for(const L of LAYERS){const d=RULES.donors[L], v=G.vault[L], of=st=>S.escrows.filter(e=>e.layer===L&&e.state===st).reduce((a,e)=>a+e.amount,0);
+    const locked=of("open"), paid=of("released"), avail=d.funding-locked-paid;
+    v.avail.textContent=fmt(avail)+" available"; v.bar.style.width=Math.max((VAULT.w-24)*avail/d.funding,0)+"px";
+    v.l1.textContent=`in escrow ${fmt(locked)}`; v.l2.textContent=`paid ${fmt(paid)} · returned ${fmt(of("cancelled"))}`;}
+}
+function renderRings(){for(const e of S.escrows){const r=G.hh[e.hid].rings[e.layer];
+  if(e.state==="open"){const f=Math.max((e.cancelAfter-S.time)/e.window,0); r.c.setAttribute("stroke-dasharray",`${f*r.len} ${r.len}`); r.c.setAttribute("opacity",1);}
+  else if(e.state==="released"){r.c.setAttribute("stroke-dasharray","none"); r.c.setAttribute("opacity",1);}
+  else {r.c.setAttribute("stroke-dasharray","2 5"); r.c.setAttribute("opacity",.3);}}}
+function renderHouseholds(){for(const h of S.households){const g=G.hh[h.id].g; g.classList.toggle("sel",S.selected===h.id); g.classList.toggle("paid",h.balance>0||h.forwarded>0);
+  g.classList.toggle("hold",h.status==="hold"); g.classList.toggle("rejected",h.status==="rejected"); G.hh[h.id].badge.setAttribute("display",h.unread&&S.selected!==h.id?"":"none");}}
+function renderZones(){for(const [code] of ZONES){const z=G.zones[code], s=S.scores[code]; if(s===undefined){z.score.textContent="";z.tier.textContent="";z.box.setAttribute("class","zonebox");continue;}
+  const t=tierFor(s).tier; z.score.textContent="score "+s; z.tier.textContent=t?`tier ${t} · ×${tierFor(s).mult}`:"below trigger (40)"; z.box.setAttribute("class","zonebox"+(t?" t"+t:""));}}
+function renderControls(){
+  const locked=S.busy||S.phase!=="idle";
+  $("#goBtn").disabled=S.busy||S.touring; $("#goBtn").textContent=S.phase==="idle"?"Declare the disaster":"Reset and try another scenario";
+  document.querySelectorAll("#hazards button,#zones select,#scenario").forEach(b=>b.disabled=locked||S.touring);
+  $("#tourBtn").textContent=S.touring?"■ Stop the guided demo":"▶ Guided demo";
+  $("#auditBtn").disabled=!S.escrows.length;
+  document.querySelectorAll("[data-speed]").forEach(b=>b.classList.toggle("on",+b.dataset.speed===S.speed));
+}
+function render(){renderStats();renderRings();renderHouseholds();renderZones();renderControls();renderInspector();renderFraud();}
+
+function notify(h, cls, text){ // a message on the household's phone
+  h.notes.push({t:Math.floor(S.time),cls,text}); h.unread++;
+  if(S.selected===h.id){ if(!S.meshing) renderInspector(); } else G.hh[h.id].badge.setAttribute("display","");
+}
+function renderInspector(){
+  const box=$("#inspector"), h=S.households.find(x=>x.id===S.selected);
+  if(!h){box.className="empty"; box.textContent="Select a household on the map to see what it sees on its phone."; return;}
+  box.className=""; const es=S.escrows.filter(e=>e.hid===h.id), open=es.filter(e=>e.state==="open"), dis=S.busy?"disabled":"";
+  const notes=h.notes.map((n,i)=>`<div class="note ${n.cls}${i>=h.seen?" new":""}"><time>at ${n.t} s</time>${n.text}</div>`).reverse().join("");
+  h.seen=h.notes.length; h.unread=0; G.hh[h.id].badge.setAttribute("display","none");
+  let html=`<div class="phone"><div class="bar"><span>Relief wallet</span>${h.offline?'<span class="off">✕ no network</span>':'<span class="onl">● online</span>'}</div>
+    <div class="who"><b>Household #${h.id}</b> · ${ZNAME[h.zone]}<div class="hint" style="margin:0">${h.members} member${h.members>1?"s":""} · ${h.category==="none"?"no priority category":h.category}${h.prior?" · hit by a prior disaster (+20%)":""}</div></div>
+    <div class="bal"><b>${fmt(h.balance)}</b> RLUSD ${h.verified?'<span class="pill released">identity verified</span>':""}</div>`;
+  if(h.status!=="active") html+=`<p style="color:var(--warn);margin:0 0 6px;font-size:13px">Your registration is ${h.status==="hold"?"under review":"rejected"}: ${h.reason}. No aid is locked for it. A review is decided by a person, not by the software.</p>`;
+  html+=`<div id="meshBox"></div><h3>Notifications</h3><div class="notes">${notes||`<div class="note"><time>now</time>${h.status!=="active"?"Nothing to do for now.":S.phase==="idle"||S.phase==="oracle"?"You are registered. If a disaster hits your zone, aid will be announced here.":S.scores[h.zone]===undefined?"Your zone is not in the declared disaster.":"No aid is waiting."}</div>`}</div>`;
+  if(es.length){
+    html+=`<h3>Your aid</h3><table><tr><th>From</th><th style="text-align:right">RLUSD</th><th>State</th></tr>`;
+    for(const e of es){const d=RULES.donors[e.layer], left=Math.max(Math.ceil(e.cancelAfter-S.time),0);
+      html+=`<tr><td><span class="lay" style="background:${d.color}"></span>${d.label}<div class="hint" style="margin:0" title="How the amount is computed from the public rules">${d.base} × ${e.mult} tier × ${e.factor} size${e.topup>1?" × 1.2 repeat":""}${e.capped?`, capped at ${d.cap}`:""}</div></td>
+        <td class="num">${fmt(e.amount)}</td><td><span class="pill ${e.state}">${e.state==="open"?`waiting · ${left} s left`:e.state==="released"?"received":"returned to donor"}</span></td></tr>`;}
+    html+=`</table>`;
+  }
+  if(open.length) html+=`<div class="acts"><button class="btn primary" data-act="online" ${dis}>Verify my identity and claim</button>
+      <button class="btn" data-act="offline" ${dis}>No network: send through phones and relay boxes</button></div>`;
+  html+=`</div><p class="hint">Mock-up of the survivor's side. The real system stores these messages and shows them on the survivor page of the dashboard.</p>`;
+  let outside="";
+  if(open.length) outside+=`<button class="btn danger" data-act="wrong" ${dis}>Attack: someone else tries to claim</button>`;
+  if(h.balance>=RULES.posthoc.minAmount&&!S.collector.frozen) outside+=`<button class="btn danger" data-act="forward" ${dis}>Fraud: forward the aid to an unknown wallet</button>`;
+  if(outside) html+=`<div class="acts">${outside}</div>`;
+  if(h.flow.length) html+=`<h2 style="margin-top:12px">Behind the screen</h2><ul class="flow" style="margin-top:0">${h.flow.map(f=>`<li class="${f[0]}">${f[1]}</li>`).join("")}</ul>`;
+  box.innerHTML=html;
+  box.querySelectorAll("[data-act]").forEach(b=>b.addEventListener("click",()=>act(h.id,b.dataset.act)));
+}
+function renderFraud(){
+  const c=S.collector, box=$("#fraud");
+  if(!c.from.length){box.className="empty"; box.textContent="Pay a household, then make it forward its aid to an unknown wallet. Two such transfers trigger a flag."; return;}
+  box.className="";
+  let html=`<div>Unknown wallet received <b>${fmt(c.total)} RLUSD</b> from ${c.from.length} paid household${c.from.length>1?"s":""} (#${c.from.join(", #")}).</div>`;
+  if(c.frozen) html+=`<p style="color:var(--ok);margin:8px 0 0">Frozen and clawed back, after the coordinator confirmed. Only the traced amount was taken.</p>`;
+  else if(c.flagged) html+=`<p style="color:var(--warn);margin:8px 0">Flagged as a possible collector. A flag is a suspicion, not a verdict: nothing happens until a human confirms.</p><button class="btn danger" id="confirmFraud">Confirm: freeze and claw back</button>`;
+  else html+=`<div class="acts"><button class="btn" id="scanFraud">Scan ledger payments</button></div>`;
+  box.innerHTML=html;
+  const s=$("#scanFraud"); if(s) s.onclick=scanFraud; const k=$("#confirmFraud"); if(k) k.onclick=confirmFraud;
+}
+
+/* ---------------------------------------------------------------- controls */
+function defaultLevels(hz){const L=RULES.hazards[hz].levels, n=L.length-1, pick=i=>L[Math.max(Math.min(i,n),0)][0];
+  return {"JP-17-201":pick(0),"JP-17-202":pick(1),"JP-17-204":pick(n-1),"JP-17-205":pick(n),"JP-17-463":pick(n-2),"JP-13-101":""};}
+function buildControls(){
+  const hz=$("#hazards"); hz.textContent="";
+  for(const k in RULES.hazards){const b=document.createElement("button"); b.className="btn small"+(k===S.hazard?" on":""); b.textContent=RULES.hazards[k].label;
+    b.onclick=()=>{S.hazard=k; S.levels=defaultLevels(k); buildControls(); setAgentSources(); renderControls();}; hz.appendChild(b);}
+  $("#measureLbl").textContent="Measured level per zone: "+RULES.hazards[S.hazard].measure;
+  const zs=$("#zones"); zs.textContent="";
+  for(const [code,name] of ZONES){const row=document.createElement("div"); row.className="zrow"; const sp=document.createElement("span"); sp.textContent=name;
+    const sel=document.createElement("select"); sel.setAttribute("aria-label",name+" level"); sel.add(new Option("not affected",""));
+    for(const lv of RULES.hazards[S.hazard].levels) sel.add(new Option(lv[1],lv[0])); sel.value=S.levels[code]; sel.onchange=()=>S.levels[code]=sel.value;
+    row.append(sp,sel); zs.appendChild(row);}
+  $("#scenarioHint").textContent=SCEN_HINT[$("#scenario").value];
+}
+function setAgentSources(){ROLES.forEach((r,i)=>G.agents[r].src.textContent=RULES.hazards[S.hazard].sources[i]+" · simulated");}
+function resetAll(keepTour){
+  runId++; const tour=keepTour&&S&&S.touring; S=freshState(); S.touring=!!tour; if(!S.levels) S.levels=defaultLevels(S.hazard);
+  buildScene(); buildControls(); setAgentSources(); setStep(1); showTab("msgs");
+  $("#msgs").innerHTML='<div class="empty">Signed messages between the oracle agents appear here.</div>';
+  $("#txs").innerHTML='<div class="empty">Transactions the system would submit appear here.</div>'; $("#auditOut").textContent="";
+  caption("Pick a scenario and declare the disaster, or press “Guided demo”."); render();
+}
+function select(id){if(S.meshing) return; S.selected=id; renderInspector(); renderHouseholds();}
+async function guard(fn){ // one animated sequence at a time
+  if(S.busy) return; S.busy=true; render();
+  try{await fn();}catch(e){if(!(e instanceof Cancelled)) throw e; return;}
+  S.busy=false; render();
+}
+
+/* ---------------------------------------------------------------- phase 2: oracle committee */
+async function runDisaster(){
+  const hazard=S.hazard, H=RULES.hazards[hazard], w=H.weights, scenario=$("#scenario").value;
+  const zoneLevel=Object.fromEntries(Object.entries(S.levels).filter(([,v])=>v));
+  if(!Object.keys(zoneLevel).length){caption("Pick a level for at least one zone.","bad"); return;}
+  S.phase="oracle"; setStep(2); showTab("msgs"); render();
+  const rng=mulberry(seedCounter++), readings=simulate(hazard,zoneLevel,scenario,rng), zs=Object.keys(zoneLevel).sort((a,b)=>levelSub(hazard,zoneLevel[b])-levelSub(hazard,zoneLevel[a]));
+  caption(`${H.label} reported. Each agent reads its own independent source.`,"live");
+  await sleep(700);
+  // round 1: INFORM
+  for(const r of ROLES){const a=G.agents[r], rd=readings[r];
+    if(!rd){a.g.classList.add("silent"); a.rd[0].textContent="source offline"; a.st[0].textContent="No reading: abstains (never a zero)"; continue;}
+    zs.slice(0,4).forEach((z,k)=>a.rd[k].textContent=(k===3&&zs.length>4)?`+${zs.length-3} more zones`:`${ZNAME[z]} ${rd[z]}`);
+    a.st[0].textContent="INFORM signed and broadcast"; pulse(a.g.firstChild,"#4da3ff");
+    logMsg("INFORM",AGENT_NAMES[r],zs.map(z=>`${ZNAME[z]} ${rd[z]}`).join(", ")+` (${r} source)`);
+    const [x,y]=agentAnchor(r); const others=ROLES.filter(o=>o!==r&&readings[o]).map(o=>fly(x,AY+AH/2,AG[o].x+AW/2,AY+AH/2,{color:"#4da3ff",r:3,dur:650,bend:.12}));
+    await Promise.all([fly(x,y,coTop[0],coTop[1],{label:"INFORM",dur:750}),...others]); await sleep(150);}
+  caption("Round 1 done. Every agent has heard every signed reading, so none can be dropped later.","live"); await sleep(900);
+  // fusion
+  let scores=zoneScores(readings,w); const honest={...scores};
+  if(scenario==="dishonest") for(const z in scores) scores[z]=r2(Math.min(scores[z]+25,100));
+  const top=zs.filter(z=>scores[z]!==undefined);
+  G.co[0].textContent=top.length?"fused: "+top.slice(0,2).map(z=>`${ZNAME[z]} ${scores[z]}`).join(", "):"no two sources agree";
+  G.co[1].textContent=top.slice(2,4).map(z=>`${ZNAME[z]} ${scores[z]}`).join(", ")+(top.length>4?` +${top.length-4}`:"");
+  pulse(G.coBox,"#4da3ff");
+  if(!Object.values(scores).some(s=>s>=TRIGGER)){
+    G.co[2].textContent="no zone reaches the trigger (40)"; G.leTxt.textContent="nothing submitted";
+    logMsg("refused","Coordinator","no zone reached the trigger: no proposal, no attestation");
+    for(const r of ROLES) if(readings[r]) G.agents[r].st[0].textContent=r==="reports"&&scenario==="lone_alarm"?"Lone alarm: set aside as an outlier":"Reading below the trigger";
+    caption("No attestation. The alarm of one source is set aside, the fused score stays under the trigger, and no money moves.","bad");
+    S.phase="idle"; setStep(1); return;}
+  caption(scenario==="dishonest"?"The coordinator proposes inflated scores. Each agent recomputes the fusion itself.":"Round 2: the coordinator proposes one attestation. Each agent checks it on its own before signing.","live");
+  logMsg("PROPOSE","Coordinator","fused scores: "+top.map(z=>`${ZNAME[z]} ${scores[z]}`).join(", "));
+  G.co[2].textContent=scenario==="dishonest"?"PROPOSE sent (scores altered +25)":"PROPOSE sent to the three agents";
+  await Promise.all(ROLES.map(r=>{const [x,y]=agentAnchor(r); return fly(coTop[0],coTop[1],x,y,{label:"PROPOSE",dur:800});}));
+  // evaluation
+  const signers=[];
+  for(const r of ROLES){const a=G.agents[r], o=objection(r,readings,scores,w); a.g.classList.add("thinking");
+    if(o.failed!==-1) for(let k=0;k<4;k++){await sleep(230); const bad=o.failed===k; a.chk[k].classList.add(bad?"no":"ok"); if(bad) break;}
+    a.g.classList.remove("thinking"); const [x,y]=agentAnchor(r);
+    if(!o.reason){a.g.classList.add("accept"); a.st[0].textContent="ACCEPT: signs the attestation"; a.st[0].style.fill="var(--ok)"; signers.push(AGENT_NAMES[r]);
+      logMsg("ACCEPT",AGENT_NAMES[r],"verified the proposal and signed the attestation");
+      await fly(x,y,coTop[0],coTop[1],{label:"ACCEPT",color:"#3ddc97",dur:650}); G.pips[signers.length-1].classList.add("on"); G.leTxt.textContent=`${signers.length} signature${signers.length>1?"s":""}`;}
+    else {a.g.classList.add("reject"); const [l1,l2]=wrap("REJECT: "+o.reason,42); a.st[0].textContent=l1; a.st[1].textContent=l2; a.st[0].style.fill=a.st[1].style.fill="#ff9c9c";
+      logMsg("REJECT",AGENT_NAMES[r],o.reason); await fly(x,y,coTop[0],coTop[1],{label:"REJECT",color:"#ff6b6b",dur:650});}
+    await sleep(250);}
+  if(signers.length<2){G.leTxt.textContent="quorum not reached"; pulse(G.leBox,"#ff6b6b");
+    caption(scenario==="dishonest"?"No agent signs. A coordinator that alters the scores gets no signature, and no money moves.":"Fewer than two agents accepted. The ledger would refuse the transaction, and no money moves.","bad");
+    S.phase="idle"; setStep(1); return;}
+  await fly(CO.x+CO.w,CO.y+CO.h/2,LE.x,LE.y+LE.h/2,{label:"OracleSet",color:"#3ddc97",dur:700}); pulse(G.leBox,"#3ddc97");
+  G.leTxt.textContent=`attested, signed by ${signers.length===3?"2 of the 3":"2 of 3"}`;
+  const two=signers.slice(0,2); S.scores=honest;
+  logTx("OracleSet",`${H.label}: ${Object.keys(honest).length} zone scores, multisigned by ${two.join(" and ")}. The memo carries the hash of the rules file and of the signed readings.`,{scores:{...honest}});
+  renderZones(); caption(`Attested on the ledger with 2 of 3 signatures (${two.join(", ")}).`,"good"); await sleep(1100);
+  await createEscrows();
+}
+
+/* ---------------------------------------------------------------- phase 3: escrows */
+async function createEscrows(){
+  S.phase="escrows"; setStep(3); showTab("txs");
+  caption("The engine re-reads the attestation from the ledger, then locks one escrow per household and per donor layer.","live");
+  const jobs=[], per={};
+  for(const h of S.households){ if(h.status!=="active"||S.scores[h.zone]===undefined) continue;
+    for(const a of allocate(h,S.scores[h.zone])) jobs.push({h,a});}
+  let i=0;
+  await Promise.all(jobs.map(async({h,a})=>{const v=G.vault[a.layer], p=G.hh[h.id]; await sleep(18*i++);
+    await fly(v.px,v.py,p.cx,p.cy,{color:RULES.donors[a.layer].color,r:3.5,dur:800,bend:.08});
+    S.escrows.push({hid:h.id,layer:a.layer,amount:a.amount,state:"open",created:0,cancelAfter:a.window,window:a.window,mult:a.mult,factor:a.factor,topup:a.topup,capped:a.capped,tier:a.tier});
+    per[a.layer]=per[a.layer]||{n:0,t:0}; per[a.layer].n++; per[a.layer].t+=a.amount; renderRings(); renderStats();
+    const d=RULES.donors[a.layer]; notify(h,"",`Aid is waiting for you: <b>${fmt(a.amount)} RLUSD</b> from the ${d.label} donor. Claim it within ${d.window} s (${d.days} days in a real deployment).`);}));
+  for(const id of new Set(S.escrows.map(e=>e.hid))) notify(S.households.find(h=>h.id===id),"act","<b>Action needed:</b> verify your identity to receive your aid.");
+  for(const L of LAYERS) if(per[L]) logTx("EscrowCreate",`${RULES.donors[L].label} layer: ${per[L].n} escrows, ${fmt(per[L].t)} RLUSD taken from its vault share in all-or-nothing batches. Each has a fixed destination, a secret condition and an expiry.`,{layer:L,n:per[L].n});
+  const held=S.households.filter(h=>h.status!=="active"&&S.scores[h.zone]!==undefined&&tierFor(S.scores[h.zone]).tier).length;
+  S.phase="claims"; setStep(4); S.clockOn=true;
+  caption(`${S.escrows.length} escrows locked for ${new Set(S.escrows.map(e=>e.hid)).size} households.${held?` ${held} registrations stopped by the fraud pre-check got none.`:""} The clock is running: click a household to claim.`,"good");
+}
+
+/* ---------------------------------------------------------------- phase 4: claims */
+function flow(h,cls,text){h.flow.push([cls,text]); if(S.selected===h.id&&!S.meshing) renderInspector();}
+async function release(h, quiet){
+  const open=S.escrows.filter(e=>e.hid===h.id&&e.state==="open"); let total=0;
+  for(const e of open){const r=G.hh[h.id]; e.state="released"; total+=e.amount; renderRings(); await fly(r.cx,r.cy-16,r.cx,r.cy,{color:RULES.donors[e.layer].color,r:4,dur:350});}
+  h.balance+=total;
+  if(open.length&&!quiet) notify(h,"good",`You received <b>${fmt(total)} RLUSD</b> in your wallet.`);
+  if(open.length){logTx("EscrowFinish",`Household #${h.id}: ${open.length} escrow${open.length>1?"s":""} finished, ${fmt(total)} RLUSD paid to its registered wallet.`,{hid:h.id}); flow(h,"ok",`Ledger checked the secret: ${fmt(total)} RLUSD paid.`);}
+  else flow(h,"no","The window had already closed: nothing left to release.");
+  return total;
+}
+async function claimOnline(h){
+  h.flow=[]; caption(`Household #${h.id} proves who it is. The secret that opens the escrow is released only after that.`,"live");
+  flow(h,"ok","ID check passed (off-chain, simulated)"); await sleep(600);
+  if(!h.verified){flow(h,"ok","Credential RELIEF_VERIFIED offered on the ledger, accepted by the wallet"); logTx("CredentialAccept",`Household #${h.id} accepted its RELIEF_VERIFIED credential.`,{hid:h.id}); h.verified=true; notify(h,"good","Identity verified. Your credential is on the ledger."); await sleep(600);}
+  flow(h,"ok","Keeper read the credential back from a validated ledger, then revealed the secret"); await sleep(500);
+  const t=await release(h); caption(t?`Paid: ${fmt(t)} RLUSD reached household #${h.id}. Nobody could have sent it anywhere else.`:"The escrows expired during the claim.",t?"good":"bad");
+}
+async function claimWrong(h){
+  h.flow=[]; caption("Someone else tries to claim this household's aid.","live");
+  flow(h,"no","ID check failed: the national id does not match the registry"); await sleep(500);
+  const g=G.hh[h.id].g; g.classList.remove("shake"); void g.getBBox(); g.classList.add("shake");
+  flow(h,"no","No credential on the ledger, so the keeper keeps the secret. The escrow stays locked."); logTx("refused",`Claim for household #${h.id} refused: no accepted credential on the ledger. Nothing was submitted.`,{});
+  notify(h,"bad","Someone tried to claim your aid with another ID. It was refused. Your aid is still locked for you.");
+  caption("Refused. Without the credential the secret is never revealed, and the money stays locked for the real household.","bad");
+}
+async function claimOffline(h){
+  h.flow=[]; h.offline=true; try{ await offlineSteps(h); } finally{ S.meshing=false; if(S.selected===h.id) renderInspector(); }
+}
+async function meshRun(m, res, frames, label, colors, budget){ // plays the hops of one flood, returns how many were lost
+  const per=Math.min(170,budget/res.hops.length); let lost=0, n=0;
+  for(const hop of res.hops){n++; if(!hop.ok) lost++; const [x1,y1]=MESH.nodes[hop.s].p,[x2,y2]=MESH.nodes[hop.r].p, far=hop.kind==="lora";
+    const mt=$("#meshTxt"); if(mt) mt.textContent=`${label} · round ${hop.round} · ${frames>1?`frame ${hop.i+1} of ${frames} · `:""}${n} transmissions, ${lost} lost`;
+    await fly(x1,y1,x2,y2,{parent:m,color:colors[hop.i],r:far?4.5:3.5,dur:far?per*1.5:per,stopAt:hop.ok?0:.55}); await sleep(per*.15);}
+  return lost;
+}
+async function offlineSteps(h){
+  caption(`No network in the zone. Household #${h.id} signs its claim offline. Phones carry it over Bluetooth to a fixed relay box, and relay boxes pass it on by long-range radio.`,"live");
+  flow(h,"ok","Earlier, while online: ID check passed, credential offered, a Ticket reserved"); await sleep(500);
+  flow(h,"ok","Now offline: the phone signs the acceptance, seals it for the gateway so relays see only ciphertext, and cuts it into 180-byte frames");
+  notify(h,"","No network. Your claim is signed on this phone and is travelling through nearby phones and relay boxes."); await sleep(300); S.meshing=true;
+  const box=$("#meshBox"), frames=3, rng=mulberry(seedCounter++), res=flood(frames,"survivor","gateway",rng);
+  box.innerHTML=`<svg id="mesh" viewBox="0 0 300 168" style="width:100%;margin-top:8px;background:#101a2b;border:1px solid #1f2c45;border-radius:8px"></svg>
+    <div class="hint" style="margin-top:3px"><span style="color:#8fb4ff">──</span> Bluetooth between phones · <span style="color:var(--ngo)">╌╌</span> long-range radio (LoRa) between fixed relay boxes. Relays cannot read what they carry. Both radios are simulated.</div><div class="hint" id="meshTxt" style="color:var(--ink)">sending…</div>`;
+  const m=$("#mesh");
+  for(const [a,b,k] of MESH.links){const [x1,y1]=MESH.nodes[a].p,[x2,y2]=MESH.nodes[b].p; el("line",k==="lora"?{x1,y1,x2,y2,stroke:"#9a742c","stroke-width":1.6,"stroke-dasharray":"5 4"}:{x1,y1,x2,y2,stroke:"#3a5183"},m);}
+  for(const key in MESH.nodes){const n=MESH.nodes[key], [x,y]=n.p;
+    if(n.k==="relay") el("rect",{x:x-7.5,y:y-7.5,width:15,height:15,rx:3,fill:"#2a2412",stroke:"#ffb347","stroke-width":1.4},m);
+    else el("circle",{cx:x,cy:y,r:7.5,fill:n.k==="gw"?"#14493a":"#22304a",stroke:n.k==="gw"?"#3ddc97":key==="survivor"?"#fff":"#40557c"},m);
+    el("text",{x:Math.min(Math.max(x,26),272),y:y+(y<60||n.up?-13:21),"font-size":9.5,"text-anchor":"middle",class:"t-muted"},m,n.l);}
+  const lost=await meshRun(m,res,frames,"claim going out",["#4da3ff","#b48cff","#ffb347"],5200);
+  if(!res.arrived){flow(h,"no","The packet did not reach the gateway. The phone keeps retrying."); caption("The packet has not reached the gateway yet. The phone keeps retrying.","bad"); return;}
+  flow(h,"ok",`Gateway reassembled ${frames} frames after ${res.hops.length} transmissions (${lost} lost, ${res.round} round${res.round>1?"s":""}): Bluetooth between phones, then long-range radio between fixed relay boxes. It checked the signature and submitted the survivor's own transaction unchanged`);
+  logTx("CredentialAccept",`Household #${h.id}: acceptance signed offline with a Ticket, relayed by phones and relay boxes, submitted by the gateway.`,{hid:h.id}); h.verified=true; await sleep(500);
+  flow(h,"ok","Keeper read the credential back from a validated ledger, then revealed the secret"); await sleep(400);
+  const t=await release(h,true);
+  caption(t?"Paid on the ledger. The phone still has no network, so a receipt travels back through the relay boxes and the phones.":"The escrows expired before the packet arrived. A receipt says so on the way back.",t?"live":"bad");
+  const back=flood(1,"gateway","survivor",rng), lost2=await meshRun(m,back,1,"receipt coming back",["#3ddc97"],2600);
+  if(back.arrived){flow(h,"ok",`Receipt signed by the identity bridge and sealed for this phone, carried back in ${back.hops.length} transmissions (${lost2} lost). The phone checked the signature`); await sleep(700);}
+  S.meshing=false;
+  if(!back.arrived){notify(h,"warn","No receipt yet. This phone will learn the result as soon as a relay or the network is in reach again."); return;}
+  notify(h,t?"good":"warn",t?`Receipt received through the mesh, signature checked: your claim was accepted and <b>${fmt(t)} RLUSD</b> is in your wallet.`:"Receipt received through the mesh: the claim arrived after the deadline, so the aid went back to the donor.");
+  if(t) caption(`Paid with no network at the survivor's end: ${fmt(t)} RLUSD, and the receipt reached the phone. Relay boxes and the gateway only carry messages, they never decide who is verified.`,"good");
+}
+async function forward(h){
+  const amt=Math.floor(h.balance*.8); h.balance-=amt; h.forwarded+=amt; S.collector.total+=amt; S.collector.from.push(h.id);
+  logTx("Payment",`Household #${h.id} sent ${fmt(amt)} RLUSD to an unknown wallet.`,{}); flow(h,"no",`Forwarded ${fmt(amt)} RLUSD to an unknown wallet`);
+  caption(S.collector.from.length>=2?"Two paid households sent their aid to the same wallet. Scan the ledger payments (left panel).":"One transfer looks like ordinary spending. Do the same from a second paid household.");
+}
+function act(id,kind){const h=S.households.find(x=>x.id===id); return guard(()=>({online:claimOnline,offline:claimOffline,wrong:claimWrong,forward})[kind](h));}
+function scanFraud(){const c=S.collector;
+  if(c.from.length>=RULES.posthoc.minSources){c.flagged=true; caption("Scan result: several paid households forwarded their aid to one wallet. It is flagged for review, nothing more.","bad");}
+  else caption("Scan result: nothing to flag. One transfer to a wallet is ordinary spending.");
+  renderFraud();}
+function confirmFraud(){const c=S.collector; c.frozen=true; S.clawed+=c.total;
+  logTx("Clawback",`Coordinator confirmed. Issuer froze the collector's trust line and clawed back ${fmt(c.total)} RLUSD, the amount traced on the ledger.`,{});
+  caption(`Frozen and clawed back: ${fmt(c.total)} RLUSD. These are strong issuer powers, so they sit behind a human decision.`,"good"); showTab("txs"); render();}
+
+/* ---------------------------------------------------------------- phase 5: clock, expiry, audit */
+let last=performance.now(), secShown=-1;
+function tick(now){
+  const dt=Math.min((now-last)/1000,.25); last=now;
+  if(S.clockOn&&S.speed>0){
+    S.time+=dt*S.speed*(FAST>1?4:1);
+    const due=S.escrows.filter(e=>e.state==="open"&&e.cancelAfter<=S.time);
+    if(due.length){const per={};
+      for(const e of due){e.state="cancelled"; const p=G.hh[e.hid], v=G.vault[e.layer]; notify(S.households.find(h=>h.id===e.hid),"warn",`${fmt(e.amount)} RLUSD from the ${RULES.donors[e.layer].label} donor was not claimed in time and went back to the donor.`); fly(p.cx,p.cy,v.px,v.py,{color:RULES.donors[e.layer].color,r:3.5,dur:900,bend:-.08}); per[e.layer]=per[e.layer]||{n:0,t:0}; per[e.layer].n++; per[e.layer].t+=e.amount;}
+      for(const L in per) logTx("EscrowCancel",`${RULES.donors[L].label} window closed: ${per[L].n} unclaimed escrow${per[L].n>1?"s":""} cancelled, ${fmt(per[L].t)} RLUSD back to the donor and re-deposited in the vault.`,{layer:L,n:per[L].n});
+      if(!S.busy) caption(`${RULES.donors[Object.keys(per)[0]].label} window closed. Unclaimed money goes back to the donor that funded it, by itself.`,"good");
+      setStep(5); renderStats(); if(S.selected&&!S.meshing) renderInspector();
+      if(!S.escrows.some(e=>e.state==="open")){S.clockOn=false; if(!S.busy) caption("Every escrow has ended one of two ways: paid to a verified household, or returned to its donor. Run the audit to re-check.","good");}
+    }
+    renderRings(); const s=Math.floor(S.time); if(s!==secShown){secShown=s; $("#sClock").textContent=s+" s"; if(S.selected&&!S.busy) renderInspector();}
+  }
+  requestAnimationFrame(tick);
+}
+async function audit(){
+  showTab("txs"); const out=$("#auditOut"), att=S.txs.find(t=>t.type==="OracleSet"); let findings=0, n=0;
+  out.innerHTML=`<p class="hint" id="auditTxt">Re-checking…</p>`;
+  for(const e of S.escrows){n++; const h=S.households.find(x=>x.id===e.hid), want=allocate(h,att.scores[h.zone]).find(a=>a.layer===e.layer);
+    if(!want||want.amount!==e.amount||e.cancelAfter-e.created!==RULES.donors[e.layer].window||e.amount>RULES.donors[e.layer].cap||h.status!=="active") findings++;
+    if(n%6===0){$("#auditTxt").textContent=`Re-checking escrow ${n} of ${S.escrows.length}…`; pulse(G.hh[e.hid].g.querySelector(".core"),"#fff"); await sleep(60);}}
+  const st=k=>S.escrows.filter(e=>e.state===k).length;
+  out.innerHTML=`<p style="margin:8px 0 0;color:${findings?"var(--bad)":"var(--ok)"}"><b>Audit: ${S.escrows.length} escrows re-checked, ${findings} finding${findings===1?"":"s"}.</b></p>
+   <p class="hint">Each amount was recomputed from the attested score and the rules: right tier, right donor conditions, cap, expiry window. ${st("released")} paid, ${st("cancelled")} returned, ${st("open")} still locked. The real script (<code>scripts/audit.py</code>) does this from a public node, with no database and no key.</p>`;
+  caption(`Audit done: ${S.escrows.length} escrows re-checked against the rules, ${findings} findings.`,findings?"bad":"good");
+}
+
+/* ---------------------------------------------------------------- guided demo */
+async function tour(){
+  resetAll(); S.touring=true; S.hazard="earthquake"; S.levels=defaultLevels("earthquake"); buildControls(); setAgentSources(); $("#scenario").value="faulty_sensor"; $("#scenarioHint").textContent=SCEN_HINT.faulty_sensor; S.busy=true; render();
+  try{
+    caption("Guided demo. An earthquake hits the Noto peninsula. One of the three sensors is broken.","live"); await sleep(2600);
+    select(2); await sleep(400);
+    await runDisaster(); caption("Every household is told on its phone: who gave, how much, and by when. This is household #2.","good"); await sleep(3200);
+    const pick=(zone,fn)=>S.households.find(h=>h.zone===zone&&S.escrows.some(e=>e.hid===h.id&&e.state==="open")&&(!fn||fn(h)));
+    let h=pick("JP-17-204",x=>x.category!=="none"); select(h.id); await sleep(900); await claimOnline(h); await sleep(2600);
+    h=pick("JP-17-205"); select(h.id); await sleep(900); await claimWrong(h); await sleep(2800);
+    h=pick("JP-17-463"); select(h.id); await sleep(900); await claimOffline(h); await sleep(2800);
+    caption("Now time passes. Each donor layer has its own window: 60, 120 and 180 seconds here, days in production.","live"); S.speed=20; renderControls();
+    while(S.escrows.some(e=>e.state==="open")) await sleep(400);
+    S.speed=1; await sleep(1600); await audit(); await sleep(600);
+    caption("End of the guided demo. Reset to try a lone alarm, a silent source or a dishonest coordinator yourself.","good");
+  }catch(e){if(!(e instanceof Cancelled)) throw e; return;}
+  S.touring=false; S.busy=false; render();
+}
+
+/* ---------------------------------------------------------------- wiring */
+$("#goBtn").onclick=()=>{ if(S.phase!=="idle"){resetAll(); return;} resetSceneForRetry(); guard(runDisaster); };
+function resetSceneForRetry(){const keep={hazard:S.hazard,levels:S.levels}; runId++; S=freshState(); Object.assign(S,keep); buildScene(); setAgentSources(); $("#msgs").innerHTML='<div class="empty">Signed messages between the oracle agents appear here.</div>'; render();}
+$("#resetBtn").onclick=()=>resetAll();
+$("#tourBtn").onclick=()=>{ if(S.touring){resetAll(); return;} tour(); };
+$("#scenario").onchange=e=>$("#scenarioHint").textContent=SCEN_HINT[e.target.value];
+$("#auditBtn").onclick=()=>{ if(S.touring) return; guard(audit); };
+document.querySelectorAll("[data-speed]").forEach(b=>b.onclick=()=>{S.speed=+b.dataset.speed; renderControls();});
+document.querySelectorAll("[data-tab]").forEach(b=>b.onclick=()=>showTab(b.dataset.tab));
+resetAll(); requestAnimationFrame(tick);
+</script>
+</body>
+</html>

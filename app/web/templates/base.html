@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}Disaster relief on XRPL{% endblock %}</title>
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+<header>
+  <strong>Disaster relief on XRPL</strong>
+  <a href="/coordinator">Coordinator</a>
+  <a href="/field">Field agent</a>
+  <a href="/survivor">Survivor</a>
+  {% for l in layers %}<a href="/donor/{{ l }}">Donor: {{ l|title }}</a>{% endfor %}
+  <span class="net">network: {{ network }}{% if demo %} · demo mode{% endif %}</span>
+</header>
+<main>{% block main %}{% endblock %}</main>
+<script src="/static/app.js"></script>
+</body>
+</html>

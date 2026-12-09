@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block main %}
+<h1>Coordinator</h1>
+{% if demo %}
+<section>
+  <h2>Inject a simulated disaster <span class="sim">simulation</span></h2>
+  <p class="muted">Choose the hazard, then the measured level per zone. Three agents score it, two must co-sign, and the escrows are created from the on-chain attestation.</p>
+  <form method="post" action="/sim/disaster" data-levels="{{ levels_json }}">
+    <p><label>Hazard <select name="hazard" data-hazard>{% for name, h in hazards.items() %}<option value="{{ name }}">{{ h.label }}: {{ h.measure }}</option>{% endfor %}</select></label></p>
+    <table>
+      <tr>{% for z in zones %}<th>{{ z.name }}<br><span class="muted">{{ z.zone_code }}</span></th>{% endfor %}</tr>
+      <tr>{% for z in zones %}<td><select name="zone_{{ z.zone_code }}" data-level><option value="">none</option>{% for lv in (hazards.values()|first).levels %}<option value="{{ lv.key }}">{{ lv.label }}</option>{% endfor %}</select></td>{% endfor %}</tr>
+    </table>
+    <p><label>Scenario <select name="scenario">{% for key, text in scenarios.items() %}<option value="{{ key }}">{{ text }}</option>{% endfor %}</select></label></p>
+    <p><button type="submit">Inject disaster</button></p>
+  </form>
+</section>
+{% endif %}
+<div data-refresh="/frag/coordinator"></div>
+{% endblock %}
