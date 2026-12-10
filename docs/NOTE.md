@@ -1,10 +1,14 @@
 # Written note: assumptions, threat model, and what real deployment needs
 
-Disaster relief on XRPL. Hackathon proof of concept, test networks only.
+Typhoon relief on XRPL. Hackathon proof of concept, test networks only. Since 10 December 2026
+the project's scenario is a typhoon making landfall on Osaka Bay, followed by a flood on the
+same wards (the Coastal storm track). Sections 1 to 8 were written while the scenario was an
+earthquake on the Noto peninsula; where that changed what they say, they were corrected, and
+section 9 records the switch and what it changed in the rules.
 
 ## 1. What the system does
 
-After a disaster, every registered household in the affected zones receives one
+After a typhoon, every registered household in the wards it hit receives one
 conditional RLUSD escrow per donor layer. An escrow has two possible ends, both enforced
 by the ledger: paid to the verified household, or returned to the donor that funded it
 when the spending window closes. Nobody, including the operator, can send it anywhere else.
@@ -24,21 +28,32 @@ Each agent owns one independent source and turns it into a 0 to 100 sub-score pe
 
 | Hazard | Measure | Instruments (primary and confirmation) | Reports |
 | --- | --- | --- | --- |
-| Earthquake | seismic intensity (shindo) | none: wellbian has no seismic data | field reports read by a language model |
+| Typhoon | maximum sustained wind (m/s) | wellbian: consensus wind for the city, strongest wind of the day at its airport station | field reports read by a language model |
 | Flood | rain in 24 h (mm) | none yet: no 24-hour total in what was read of the API | same |
-| Cyclone | maximum sustained wind (m/s) | wellbian: consensus wind, station's strongest wind of the day | same |
 | Heatwave | WBGT (°C) | wellbian: estimate from temperature and humidity, consensus and station | same |
+
+The typhoon's scale follows the classes of the Japan Meteorological Agency: a ward is paid from
+25 m/s of sustained wind (score 40, tier 1), a strong typhoon (33 m/s) is tier 2, a very
+strong one (44 m/s) tier 3, and a violent one (54 m/s) scores 100.
 
 The instrument data comes from a single provider, wellbian (Wellbian Labs, "Weather Data Market",
 documented at weathermarket.io/docs), through `app/oracle/sources.py`. It serves weather for a
 catalogue of cities, each tied to one airport station. The primary agent reads the provider's
 consensus for the city; the confirmation agent reads the station's own record of the day. The two
 are not independent, since the station is one of the feeds behind the consensus: the confirmation
-checks the consensus against one named instrument. Of the registry's zones only Chiyoda has a
-city in the catalogue (Tokyo, station RJTT); the Ishikawa zones have none and are not read.
+checks the consensus against one named instrument. Every ward of the registry is read: the five
+wards on Osaka Bay as Osaka, whose station is RJBB (Kansai International, on the bay), and Koto
+as Tokyo, station RJTT (Haneda). The station of each city was read from the provider on
+10 December 2026 (Osaka RJBB, Tokyo RJTT, Nagoya RJGG, Fukuoka RJFF, Sapporo RJCC). The five
+wards of Osaka therefore share one reading: the provider has one point for the city, not one per
+ward, and the ground reports are what tells one ward from another. Each city and each station is
+asked once per reading, however many wards it stands for.
 A real reading starts from the coordinator's page ("Read the instruments now"), and a review of a
 real disaster reads the provider again and publishes the highest measured since the first
-attestation. Earthquakes and floods still exist only as simulations.
+attestation. On a calm day the wind is a few metres a second, nothing reaches the trigger and
+nothing is attested: that refusal is the only real path that has been run. A typhoon paid from
+real readings has not been seen, so the typhoon of the demo is a simulated reading. Floods exist
+only as simulations.
 
 **Outside that live reading every source is simulated** (fixture readings with independent noise
 and four fault scenarios). The one exception is the reports source after the first
@@ -303,7 +318,7 @@ written here, found when the whole project was tested and read again on 8 Decemb
 | 10 | The encrypted secret is stored before the escrow is created; the database is a cache, the ledger is the truth | An escrow must never exist without its secret; after a crash the keeper settles every pending row from the ledger | Trusting the database state |
 | 11 | The keeper releases the secret only if the wallet's credential is on the ledger, and anyone may cancel after expiry; refunds are re-deposited in the vault, one deposit per layer | Release needs no trust in the dashboard; expiry needs no trust in the operator | Release decided by a database flag |
 | 12 | Expiry is stamped from the ledger clock at the moment each escrow is submitted | First Devnet run: creation took three minutes and every escrow expired 48 seconds early; the audit caught it | Expiry computed when the run starts |
-| 13 | Safety under concurrency: one lock per account, one per layer, household rows locked, reserve checked before creating, one allocation pass per disaster and stage | Two disasters at once must share one cap; a second run must not hand out more | Optimistic retries |
+| 13 | Safety under concurrency: one lock per account, one per layer, household rows locked, reserve checked before creating, one allocation pass per disaster and stage | Two disasters at once must read what a household holds once (see decision 122); a second run must not hand out more | Optimistic retries |
 
 ### Rules and donors
 
@@ -312,7 +327,7 @@ written here, found when the whole project was tested and read again on 8 Decemb
 | 14 | All policy is in `rules.yaml`; its hash is written into every attestation | Donors agree on the rules before a disaster, and anyone can check which version was used | Policy in code |
 | 15 | Three donor layers with different conditions (area, minimum tier, base grant, cap per household, spending window) | The brief asks for at least two donors with different conditions | A single rule set |
 | 16 | Tiers at scores 40, 60 and 80; the grant depends on tier and household size, plus 20 % for a household already hit by an earlier disaster | Simple to explain and to recompute by hand | A continuous formula |
-| 17 | Four hazards (earthquake, flood, cyclone, heatwave), each defined only in `rules.yaml` | The question "only earthquakes?": adding a hazard is a change of rules, not of code | Earthquake hard-coded |
+| 17 | Hazards are defined only in `rules.yaml`. Four at first (earthquake, flood, cyclone, heatwave); three since 10 December (typhoon, flood, heatwave), see decision 120 | Adding or removing a hazard is a change of rules, not of code | A hazard hard-coded |
 
 ### Oracle
 
@@ -484,7 +499,7 @@ choices nobody was asked about; they also appear in the questions below.
 
 | # | Decision | Why | Instead of |
 | --- | --- | --- | --- |
-| 96 | A household's cap per donor counts what is still locked for it and what was released by a grant whose spending window is still open. When the window has closed, the cap is free again (`app/disburse/engine.py`) | Comment in the code: overlapping disasters share one cap | A lifetime cap; a cap per disaster, which two disasters at once would double |
+| 96 | A household's cap per donor counts what is still locked for it and what was released by a grant whose spending window is still open. When the window has closed, the cap is free again (`app/disburse/engine.py`) | Comment in the code: overlapping disasters share one cap | A lifetime cap; a cap per disaster, which two disasters at once would double. Tightened on 10 December: the cap alone still let two overlapping disasters both pay in full, see decision 122 |
 | 97 | **To confirm.** When a donor's share of the pool, or its XRP reserve, cannot fund every household, households are funded in registry order until it runs out. The others get nothing from that donor and the row is recorded as failed with the reason | No reason recorded. It is the simplest rule that is the same on every run | A smaller share for everyone; the highest tier or the priority categories first |
 | 98 | Amounts are rounded down to the cent | A grant never exceeds what the rules give or the cap | Rounding to the nearest cent |
 | 99 | One identity check releases every open escrow of the household at once | The household proves who it is once; there is no partial claim | One claim per donor |
@@ -497,7 +512,7 @@ choices nobody was asked about; they also appear in the questions below.
 | 106 | **To confirm.** The 20 % for a household already hit comes from a field of the registry, which this system never updates after it has paid a disaster | The registry is the authority on households (assumption 1) | Counting the disasters this system paid |
 | 107 | One oracle object is rewritten by every attestation. The history of a disaster is the chain of transactions, not that object | An oracle object holds one state; each attestation's memo names the one before | One oracle object per disaster |
 | 108 | An attestation carries at most 10 zones, and a zone code is written as a currency code | The ledger's limit on one oracle update; the price series is the only place for a number per zone | Several attestations per disaster |
-| 109 | Zone codes are Japan's municipal codes (`JP-17-204` is Wajima, in Ishikawa) | No reason recorded on `main`. | Zones of our own |
+| 109 | Zone codes are Japan's municipal codes (`JP-27-125` is Suminoe ward, Osaka; until 10 December the zones were in Ishikawa) | No reason recorded on `main`. | Zones of our own |
 | 110 | Signing keys of the agents and of the council's parties are bare key pairs, not funded accounts | A signer on a signer list needs no account | One funded account per signer |
 | 111 | A credential is valid 30 days, an enrolment for offline claims 30 days, an offline packet 7 days, 2,048 bytes and 32 frames at most | Constants in the code; "a packet may wander in the mesh for days, not for ever" | No limit |
 | 112 | **To confirm.** A delegate (town hall, evacuation centre) carrying the proof for someone is designed but not connected: the credential type and the check exist, no code registers a delegate or assigns one to a household, so the box on the survivor's page can only be refused | No reason recorded; the refusal is tested, the success is not reachable | Finishing it, or removing the box |
@@ -534,9 +549,9 @@ None of these is decided, and none was decided here.
 9. **Devnet.** The review cycle, the council, the offline claim, the fraud response and the
    dashboard have still not run there. The new dashboard test can do it in one command, but it
    must use accounts of its own (decision 118).
-10. **What wellbian cannot give** (10 December). No seismic data, so the earthquake scenario of the
-    demo stays simulated; no city in Ishikawa, so only Chiyoda is read. Add another provider for
-    earthquakes, or move the demo to a hazard and a city wellbian covers?
+10. **What wellbian cannot give** (10 December). It has no seismic data and no city in Ishikawa,
+    so the earthquake scenario could only be simulated. Decided the same day by the project
+    owner: the project moves to a typhoon, a hazard and cities the provider covers (section 9).
 11. **Free tier and licence.** The free values may be displayed but not presented as
     settlement-grade, and payouts here are a settlement. A real deployment needs the paid access,
     which is bought with XRP on Mainnet, where this code refuses to run.
@@ -545,3 +560,58 @@ None of these is decided, and none was decided here.
 13. **Continuous monitoring.** A person presses "Read the instruments now". Nothing watches the
     provider on its own.
 
+
+
+## 9. Switch to the typhoon (10 December 2026)
+
+The project owner moved the whole project to the Coastal storm track, played as a typhoon in
+Japan. The earthquake is gone from the rules, the registry, the demo and the tests; nothing of
+it is left dormant, so that the repository tells one story.
+
+### What changed
+
+| # | Decision | Why | Instead of |
+| --- | --- | --- | --- |
+| 120 | The scenario is a typhoon on Osaka Bay. Hazards in `rules.yaml`: typhoon (was "cyclone"), flood, heatwave. The earthquake entry and the code that only it used (levels with a fixed score) are removed | The track is a coastal storm, and the provider has wind for Osaka and Tokyo but no seismic data: the main scenario can now be read from real instruments | Keeping the earthquake as an option beside the typhoon, which would leave a hazard in the rules that no instrument can read and no part of the demo uses |
+| 121 | Six wards: Konohana, Minato, Taisho, Suminoe and Nishiyodogawa (Osaka, on the bay, in the prefecture donor's area) and Koto (Tokyo Bay, outside it). Same 35 synthetic households, same split | The shore of Osaka Bay is where a typhoon's surge lands, and its station is Kansai International, on the bay. One ward outside the prefecture keeps the test of a donor's area | More cities of the catalogue (Nagoya, Fukuoka): one more line each in the rules and the registry, not needed for the demo |
+| 122 | Two disasters that overlap are not two payments. A household reached by a second disaster while a grant from an earlier one is still running (locked, or paid with its spending window still open) is entitled to what the second disaster gives it, with the 20 % repeat top-up because it was hit twice, and receives that amount less what it already holds from the same donor. Never more than the donor's cap. A weaker second disaster adds nothing; a stronger one pays the difference | The track asks for duplicates across two overlapping disasters. Before, only the cap was shared (decision 96): a single person at tier 3 received 1,000 from the national layer for the typhoon and 1,000 again for the flood, twice in full under a cap of 2,000. It is the same rule as the top-up of a review, applied across disasters | The cap alone; or refusing any second payment, which would ignore a second disaster that is worse than the first |
+| 123 | The 20 % repeat top-up also applies to a household that holds running aid from another disaster, without waiting for the registry | It was hit twice, and this system knows it. Answers part of open question 7 (decision 106) for disasters that overlap; for disasters far apart the registry still decides | The registry's field alone |
+| 124 | The audit checks decision 122 from the ledger: across grants whose windows overlap and that name different disasters, one household never holds more than the largest grant the highest of their tiers allows | The audit cannot see the size of a household, so it checks the bound anyone can compute. It catches a second disaster paid in full on top of the first at the same tier | Trusting the engine |
+| 125 | The duplicate-identity fixture is household 1 of Minato (Osaka) registered again in Koto (Tokyo): one person in two disaster areas. The pre-check already compared identities across the whole registry; the first registration stands | The other form of duplicate the track names | A duplicate in the same ward only |
+| 126 | The simulation offers winds inside each class (29, 33, 38, 47, 54 m/s) and rains inside each band (200, 300, 450, 600 mm) | A level placed exactly on a tier's threshold falls on one side or the other with the simulated noise of each source | Levels on the thresholds |
+| 127 | A database seeded for the earlier scenario is recreated, not migrated: bootstrap and `scripts/upgrade_db.py` stop with the command to run. The accounts in `.secrets` are kept | Its households sit in wards the registry no longer has, and its disasters name a hazard the rules no longer have. The database is a cache of the ledger plus the registry | A migration of test data |
+| 128 | "Returns by itself" was wrong and is corrected everywhere. After `CancelAfter` an escrow can no longer be paid out, but it stays on the ledger until someone submits an `EscrowCancel`. Anyone may; the keeper does, within seconds, and the ledger refunds the donor and nobody else | The ledger enforces where the money can go, not that somebody closes the escrow | Leaving the claim in the demo script |
+
+### What was run
+
+On 10 December 2026, on a local standalone node (xrpld from the `rippleci/xrpld:develop` image,
+one ledger a second) with Postgres 16: 
+
+| What | Result |
+| --- | --- |
+| Full suite, ledger tests included | 244 passed, none skipped. New: a flood that follows a typhoon on one ward pays each household exactly the difference the rules give, never the two in full; the audit catches a second disaster paid in full; one person registered in two disaster areas is rejected; wards that share a city cost one call to the provider |
+| The demo of `docs/DEMO_SCRIPT.md` through the dashboard's routes, on fresh accounts under `rules.yaml` | Typhoon on Konohana (47 m/s), Minato (38) and Suminoe (29) with a broken confirmation source: attested by two agents, 38 escrows for 15 households. Household 1 refused with a wrong id, then paid 1,500. Flood on Minato and Suminoe: 10 households already held aid, 8 received the difference (household 1: 150, 60 and 90), 2 nothing more, 22 escrows. Every unclaimed escrow cancelled after its expiry and returned to the vault: donors down by exactly the 1,500 released |
+| `scripts/audit.py` on those accounts | 60 escrows checked, 2 attestations, no finding |
+| The provider, from a browser | Consensus for the five Japanese cities and the station of each. Wind that day: 2.1 m/s in Osaka, 3.7 in Tokyo |
+
+`scripts/demo_flow.py` in its new form (typhoon, claim, flood, expiry) also ran to its end, on
+the accounts the test suite had used: the flood found 10 households already holding aid, 8
+received the difference and 2 nothing more, and every unclaimed escrow of both disasters was
+cancelled after its expiry and returned to the pool.
+
+Not run with the typhoon scenario: anything on public Devnet. The Devnet runs of 7 December (the
+13 checks and one full run of the demo script) exercised the same escrow, vault, Batch,
+credential and expiry code, with the earthquake simulation that was the scenario then and
+before decision 122. A typhoon attested from real readings has not been seen either: on
+10 December the provider gave 2.1 m/s for Osaka and 3.7 m/s for Tokyo.
+
+### Still open after the switch
+
+- The five wards of Osaka share one instrument reading. A provider with a point per ward, or
+  the tide gauges of the bay, would tell them apart before the ground reports do.
+- The flood has no instrument: the provider's free answers carry rain now, not a 24-hour total.
+  The surge itself (sea level) is not a measure the provider has.
+- The walkthrough page plays one disaster at a time. The overlap rule is shown on the dashboard
+  and by `scripts/demo_flow.py`, not there.
+- Decision 122 looks at each donor separately. A household that holds aid from one donor only
+  still gets the top-up from the others, since it was hit twice.

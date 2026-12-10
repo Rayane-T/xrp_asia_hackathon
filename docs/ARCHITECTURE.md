@@ -2,8 +2,12 @@
 
 ## The problem
 
-After a disaster, aid moves slowly and donors lose sight of it. Money passes through
-intermediaries. Nobody outside can check who was paid, and unspent money rarely returns.
+A typhoon makes landfall on Osaka Bay. Tens of thousands of households need money within
+days, several donors want to help under their own conditions, and the same storm brings
+people who try to be paid twice. Today that aid moves slowly and donors lose sight of it:
+money passes through intermediaries, nobody outside can check who was paid, and unspent
+money rarely returns. Then the flood follows the wind, a second disaster on the same streets
+while the first aid is still running.
 
 ## Why this approach works
 
@@ -13,8 +17,8 @@ fixed destination, a secret condition and an expiry date. So it can end in only 
 paid to the verified household, or returned to the donor that funded it. Validators enforce
 both. The operator cannot redirect the money, and neither can we.
 
-Everything else exists to decide three things safely: that a disaster happened, who gets
-how much, and that the person claiming is the right one.
+Everything else exists to decide three things safely: that the typhoon really hit a ward,
+who gets how much, and that the person claiming is the right one and is paid once.
 
 ## The flow
 
@@ -27,8 +31,11 @@ donor vault ──▶ one escrow per household per donor ──┬──▶ paid
                                                      └──▶ returned to the donor at expiry
 ```
 
-1. **Disaster declared.** Three software agents each read one independent source and turn
-   it into a 0 to 100 score per zone. They exchange signed messages: each publishes its
+1. **Typhoon attested.** Three software agents each read one source and turn it into a 0 to
+   100 score per ward. For the wind, two of them read instruments from a weather data
+   provider (wellbian): the consensus for the city, and the strongest wind of the day at its
+   airport station, Kansai International for the wards on Osaka Bay. The third reads ground
+   reports. A ward is paid from 25 m/s of sustained wind. They exchange signed messages: each publishes its
    reading, a coordinator proposes one fused score, each agent accepts or refuses with a
    reason. Before signing, an agent recomputes the fusion and rebuilds the exact
    transaction. The committee account needs two of three signatures, and its master key is
@@ -46,8 +53,11 @@ donor vault ──▶ one escrow per household per donor ──┬──▶ paid
    sign.
 2. **Amounts computed.** `rules.yaml` holds every threshold, amount and donor condition.
    Three donors (national, prefecture, NGO) fund different households for different
-   windows. The amount is a pure function of the household, the attested score and the
-   rules, so anyone can recompute it.
+   windows. The amount is a pure function of the household, the attested score, the rules
+   and what the household already holds, so anyone can recompute it. Two disasters that
+   overlap are not two payments: when the flood reaches a household whose typhoon aid is
+   still running, it receives what the flood gives, with a 20 % top-up for being hit twice,
+   less what it already holds, and never more than the donor's cap.
 3. **Money locked.** Donor funds sit in a shared vault. The engine re-reads the attestation
    from the ledger, then creates the escrows in all-or-nothing batches.
 4. **Person verified.** After an ID check, the household's wallet accepts an identity
@@ -57,12 +67,16 @@ donor vault ──▶ one escrow per household per donor ──┬──▶ paid
    LoRa long-range radio), in shelters or on roofs, carry it across kilometres to a gateway
    that submits it unchanged. Relays cannot read it. A signed receipt comes back the same
    way. Victims need only their phone, and a lost phone is revoked on the ledger.
-5. **Money returns.** At expiry anyone can cancel an unclaimed escrow. The refund goes to
-   the donor and back into the vault.
+5. **Money returns.** Every escrow carries an expiry. After it, the escrow can no longer be
+   paid out, and anyone can submit the `EscrowCancel` that closes it; here the keeper does,
+   within seconds. The ledger sends the refund to the donor that funded it and to nobody
+   else, and the keeper deposits it back into the vault.
 
-Around this: a fraud pre-check on the registry before any payout, a scan of ledger payments
-after payout (freeze and clawback only after a human confirms), and an audit script that
-re-checks every escrow from a public node with no database and no key.
+Around this: a fraud pre-check on the registry before any payout (one identity registered
+twice, in the same ward or in two disaster areas, a wallet shared by several households,
+too many households at one address), a scan of ledger payments after payout (freeze and
+clawback only after a human confirms), and an audit script that re-checks every escrow from
+a public node with no database and no key, the rule on overlapping disasters included.
 
 ## Where things live
 
@@ -81,16 +95,21 @@ re-checks every escrow from a public node with no database and no key.
 ## What is real, what is simulated
 
 Real: signatures, the two-of-three multisig, the attestation, vault, escrows, credentials,
-freeze and clawback, all against an XRPL node. Simulated: the data sources, the ID check
-and both radios (Bluetooth and LoRa). Nothing has run on a phone or a relay box.
+freeze and clawback, all against an XRPL node. The wind can be read for real from the
+provider, but a calm day attests nothing, so the typhoon of the demo is a simulated reading,
+and so is the flood, which has no instrument yet. Also simulated: the ID check and both
+radios (Bluetooth and LoRa). Nothing has run on a phone or a relay box.
 
-Status: the full flow passes on a local standalone node, with more than 170 automated tests including
-the attacks that must fail. **On public Devnet, the 13 vault, batch and escrow checks pass**
-(`scripts/devnet_check.sh`): escrows funded from the vault through an all-or-nothing Batch,
-payout only to the survivor, refund only to the donor, wrong secret and early cancel
-rejected. Devnet refuses a vault withdrawal inside the same Batch as the escrows, so the
-code withdraws first, then batches the escrows. The full demo run (attestation, credential,
-release, expiry, audit) also passed on Devnet. The review cycle, the hold council, the
-offline claim, the fraud response and the dashboard have not been run on Devnet yet. Known limits
+Status: the full flow passes on a local standalone node, with more than 240 automated tests
+including the attacks that must fail, and the demo was played there through the dashboard on
+10 December 2026: typhoon, claim, a flood overlapping it, live expiry, clean audit. **On public
+Devnet, the 13 vault, batch and escrow checks pass** (`scripts/devnet_check.sh`): escrows funded
+from the vault through an all-or-nothing Batch, payout only to the survivor, refund only to the
+donor, wrong secret and early cancel rejected. Devnet refuses a vault withdrawal inside the same
+Batch as the escrows, so the code withdraws first, then batches the escrows. One full run of
+the command-line demo (attestation, credential, release, expiry, audit) also passed on Devnet
+on 7 December, with the scenario of that day. The typhoon scenario, the rule on overlapping
+disasters, the review cycle, the hold council, the offline claim, the fraud response and the
+dashboard have not been run on Devnet yet. Known limits
 of this prototype: the backend holds every key, the ID check is off-chain, and the
 dashboard has no login. Details and the threat model are in [NOTE.md](NOTE.md).

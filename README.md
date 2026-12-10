@@ -1,11 +1,37 @@
-# Disaster relief on XRPL
+# Typhoon relief on XRPL
 
-Aid is pushed to every registered household in a disaster zone as one RLUSD escrow
-per donor layer. Each escrow can only end in two ways, both enforced by validators:
-paid to the verified survivor, or returned to the donor that funded it.
+When a typhoon makes landfall, every registered household in the wards it hit has its aid
+locked for it on the XRP Ledger within minutes: payable only to that verified household,
+and returned to the donor that funded it if nobody claims it in time.
 
-Devnet only. RLUSD here is a self-issued test token; production would use Ripple's
+Built for the Coastal storm track of the XRP Asia hackathon (BCK26), played as a typhoon on
+Osaka Bay. Devnet only. RLUSD here is a self-issued test token; production would use Ripple's
 issuer, and only the issuer address changes.
+
+## The scenario
+
+A typhoon comes up Osaka Bay. Five wards of Osaka on the shore (Konohana, Minato, Taisho,
+Suminoe, Nishiyodogawa) and one ward on Tokyo Bay (Koto) are registered, with 35 synthetic
+households. Two agents read the wind: one the provider's consensus for the city, the other the
+strongest wind of the day at its airport station, which for Osaka is Kansai International, on
+the bay itself. Above 25 m/s a ward is paid. Three donors fund the aid under different
+conditions. Then the rain and the surge follow, a second disaster on the same streets while the
+first aid is still running, and people start trying to be paid twice.
+
+| What the track asks | How it is done here | Where |
+| --- | --- | --- |
+| Eligibility | A registry of households (salted hashes only), a fraud pre-check before any escrow, and a `RELIEF_VERIFIED` Credential on the ledger before any release | `app/registry.py`, `app/fraud/precheck.py`, `app/identity/` |
+| Programmable disbursement | A 2 of 3 multisigned attestation of the wind per ward triggers one conditional token escrow per household and per donor, created in all-or-nothing Batches from a Single Asset Vault | `app/oracle/`, `app/disburse/` |
+| Layered donors | National, prefecture and NGO layers, each with its own area, people, minimum damage tier, amount, cap and spending window, all in one public file | `rules.yaml`, `app/rules/engine.py` |
+| Expiry and return | Every escrow carries `CancelAfter`. After it, the keeper submits an `EscrowCancel` (anyone may), the ledger refunds the donor and nobody else, and the refund goes back into the vault. Shown live in the demo | `app/disburse/keeper.py` |
+| High volume under fraud pressure | One Batch per group of escrows; duplicate identity, shared wallet, address stacking and denylist before payout; collector detection, freeze and clawback after it, behind a human confirmation | `app/disburse/batch.py`, `app/fraud/` |
+| Duplicates across two overlapping disasters | One person registered in two disaster areas is rejected at the second registration. A household reached by a second disaster while aid from the first is still running is not paid twice: it receives what the second gives, with the 20 % repeat top-up, less what it already holds, and never more than the donor's cap. The ledger-only audit checks it | `app/rules/engine.py`, `app/disburse/engine.py`, `scripts/audit.py` |
+
+What is on the ledger and what is not: destination, release condition, expiry and refund of
+every escrow are enforced by validators, and so are the two quorums (oracle committee 2 of 3,
+hold council 3 of 5). Amounts are computed off the ledger by a pure function of public inputs
+(the attested score and `rules.yaml`, whose hash is in the attestation), so anyone can
+recompute them: `scripts/audit.py` does, with no database and no key.
 
 ## Hackathon deliverables
 
@@ -35,7 +61,13 @@ Beyond the brief:
   parties sign the same decision. The council is a ledger account with a 3 of 5 signer list, so the
   ledger enforces it. The debate is scripted by default and uses real Claude calls when an
   Anthropic credential is set (`ANTHROPIC_API_KEY` in `.env`).
-- **Four hazards** (earthquake, flood, cyclone, heatwave), each defined in `rules.yaml` only.
+- **Real instruments for the wind**: the two instrument agents read wellbian (Weather Data
+  Market) for the typhoon's wind, consensus and airport station, from the coordinator's page.
+  On a calm day nothing reaches the trigger and nothing is attested, so the demo's typhoon is a
+  simulated reading; everything after the reading is the same code and the same ledger.
+- **Hazards are rules, not code**: typhoon, flood and heatwave are each defined in `rules.yaml`
+  only. The flood is what follows the typhoon in the demo; it has no instrument yet and is
+  simulated.
 - **Oracle as a multi-agent protocol**: signed INFORM / PROPOSE / ACCEPT / REJECT, every agent
   re-checks the fusion and the exact transaction before signing; faulty sensor, lone alarm,
   silent source and dishonest coordinator are test scenarios.
@@ -49,12 +81,20 @@ Beyond the brief:
   behind a human confirmation.
 - **Interactive walkthrough**: open `demo/index.html` in a browser. It is a simulation of the
   protocol (no node, no server) with a guided demo. See also the
-  [two-minute demo script](docs/DEMO_SCRIPT.md) and the [one-page architecture](docs/ARCHITECTURE.md).
+  [demo script](docs/DEMO_SCRIPT.md) (four and a half minutes) and the [one-page architecture](docs/ARCHITECTURE.md).
 
 ## Status
 
-Everything below passes on a local standalone node: 227 automated tests, including the
-attacks that must fail, with none skipped (last full run: 9 December 2026).
+Everything below passes on a local standalone node: 244 automated tests, including the
+attacks that must fail, with none skipped (last full run: 10 December 2026, with the typhoon
+scenario and the rule on overlapping disasters). The same day the demo of
+[docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md) was played through the dashboard on that node:
+typhoon, 38 escrows, claim, a flood on two of the same wards (10 households already reached, 8
+paid the difference, 2 nothing more), live expiry and return, and the ledger-only audit reporting 60 escrows checked with no finding.
+
+The Devnet runs below date from 7 December, when the scenario was still a simulated earthquake.
+They exercised the same vault, Batch, escrow, credential and expiry code. The typhoon scenario
+and the overlap rule have not been run on Devnet yet.
 
 **Confirmed on public Devnet (7 December 2026, build 3.5.0-rc6):** every required amendment is
 enabled, and the 13 vault, Batch and escrow checks of `scripts/devnet_check.sh` pass: a vault
@@ -82,8 +122,8 @@ dashboard. These pass on the local node only.
 | Keeper, disbursement engine, oracle attestation, credentials, audit | **Confirmed on Devnet** (full demo run) and locally |
 | Review cycle: no change, top up, hold, chained on the ledger | Works locally, also through the dashboard's own routes |
 | Hold council: agents' debate, 3 of 5 signatures, review under the decision, audit | Works locally with the scripted voice (ledger test run on 8 December 2026). The Claude voice has not been run for a hold on a ledger |
-| Rules engine, three donor layers, caps and windows | Works locally |
-| Oracle committee, 2 of 3 multisig attestation, four hazards | Works locally; sources are simulated |
+| Rules engine, three donor layers, caps and windows, overlapping disasters paid once | Works locally (ledger test and dashboard run of 10 December 2026) |
+| Oracle committee, 2 of 3 multisig attestation, three hazards | Works locally. The wind can be read from wellbian (a calm day was read: nothing attested); the typhoon and the flood of the demo are simulated readings |
 | Fraud pre-check, Credentials, release gate | Works locally; the ID check is simulated |
 | Offline claim, two-tier mesh, sealing, receipts, revocation | Works locally; both radios are simulated |
 | Post-hoc fraud, freeze, clawback | Works locally |
@@ -113,7 +153,7 @@ python3.12 -m venv .venv && .venv/bin/pip install -r requirements.txt   # Python
 .venv/bin/python scripts/init_env.py devnet      # or: local
 docker compose up -d db                          # add --profile local for a local XRPL node
 .venv/bin/python scripts/bootstrap.py            # accounts, issuer flags, vault, registry, wallets
-.venv/bin/python scripts/demo_flow.py            # disaster -> escrows -> claim -> expiry -> back in the vault
+.venv/bin/python scripts/demo_flow.py            # typhoon -> escrows -> claim -> overlapping flood -> expiry -> back in the vault
 .venv/bin/python -m pytest -q                    # unit tests, plus ledger tests when the stack is up
 ```
 
@@ -122,6 +162,10 @@ Keep the tests and the demo on different ledgers. The ledger tests use their own
 purpose. On accounts that the tests have used, `scripts/audit.py` therefore reports hundreds of
 findings, all of them true. For a demo that ends on a clean audit: a fresh local node, or a new
 `.env` and keystore with a new bootstrap on Devnet, and no `pytest` after that.
+
+A database created before 10 December 2026 holds the wards of the earlier scenario. Bootstrap
+stops and says so; recreate it with `docker compose down -v && docker compose up -d db`, then
+run bootstrap again. The accounts in `.secrets` are kept.
 
 Dashboard, once bootstrap has run:
 
@@ -153,7 +197,7 @@ rules.yaml               every threshold, amount and donor condition
 app/xrpl_client.py       submit-and-wait, result checking, memos
 app/conditions.py        PREIMAGE-SHA-256 conditions
 app/secrets_store.py     encrypted keystore (seeds) and preimage encryption
-app/rules/engine.py      pure allocate(household, zone_score, rules)
+app/rules/engine.py      pure allocate(household, zone_score, rules, what it already holds)
 app/disburse/pool.py     Single Asset Vault pool, direct fallback
 app/disburse/escrow.py   token escrows: create, finish, cancel, lookup
 app/disburse/batch.py    Batch of withdraw + escrows, as atomic as the node allows
@@ -174,11 +218,11 @@ app/offline/sealed.py    end-to-end encryption of claims and receipts across rel
 app/offline/mesh.py      framing and flooding over phones (BLE) and relay boxes (LoRa), simulated radios
 app/offline/gateway.py   enrolment, verification, submission, revocation
 app/offline/receipt.py   signed receipt sent back to the phone
-app/fraud/precheck.py    duplicate identity, shared wallet, address stacking, denylist
+app/fraud/precheck.py    duplicate identity (also across two disaster areas), shared wallet, address stacking, denylist
 app/fraud/posthoc.py     collector detection on ledger payments, freeze, clawback
 app/api/main.py          dashboard and API; simulation routes only when DEMO_MODE=1
 app/web/                 templates and static files (no third-party script)
-app/registry.py          synthetic households and zones
+app/registry.py          synthetic households and the six wards (Osaka Bay, Tokyo Bay)
 db/init/                 schema, field reports table and the least-privilege application role
 scripts/                 init_env, check_amendments, verify_vault, bootstrap, demo_flow, audit
 docs/NOTE.md             assumptions, threat model, conditions for real deployment
