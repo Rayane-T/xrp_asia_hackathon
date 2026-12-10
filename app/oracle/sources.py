@@ -36,6 +36,7 @@ from typing import Any, Dict, Iterable, Mapping, Optional, Tuple
 
 import httpx
 
+from app import config  # noqa: F401  (reads .env, so the settings below are there outside the web app too)
 from app.oracle import fusion
 
 PROVIDER = "wellbian"
@@ -111,18 +112,37 @@ def _number(value: Any) -> Optional[float]:
     return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
 
 
-def _consensus_value(body: Mapping[str, Any], city: str, measure: str) -> Optional[float]:
-    """The measure from a consensus answer: the row of this city, or the answer itself when it
-    carries the index directly. Field names as served: index.temp, index.humi, index.wind."""
+def _consensus_row(body: Mapping[str, Any], city: str) -> Mapping[str, Any]:
+    """The part of a consensus answer that is about this city: its row in `cities` (/index), or
+    the answer itself (/sub/live and /agent/oracle name one city and carry the index directly)."""
     rows = [r for r in body.get("cities") or [] if isinstance(r, dict) and r.get("city") == city]
-    row = rows[0] if rows else body
+    return rows[0] if rows else body
+
+
+def _consensus_value(body: Mapping[str, Any], city: str, measure: str) -> Optional[float]:
+    """The measure from a consensus answer. Names as served: /index gives index.temp, index.humi,
+    index.wind; /sub/live puts the same three one level down, under index.values. A consensus
+    the provider itself does not call verified is not read: the role abstains."""
+    row = _consensus_row(body, city)
+    verdict = row.get("verdict") or (row.get("verdictOracle") or {}).get("verdict")
+    if isinstance(verdict, str) and verdict != "verified":
+        return None
     index = row.get("index")
+    if isinstance(index, dict) and isinstance(index.get("values"), dict):
+        index = index["values"]
     if not isinstance(index, dict):
         return None
     if measure == "wind":
         return _number(index.get("wind"))
     temperature, humidity = _number(index.get("temp")), _number(index.get("humi"))
     return None if temperature is None or humidity is None else wbgt(temperature, humidity)
+
+
+def _consensus_run(body: Mapping[str, Any], city: str) -> str:
+    """Which run of the consensus a reading came from: its id and time, for the signed basis."""
+    index = _consensus_row(body, city).get("index")
+    run = body.get("runId") or (index.get("runId") if isinstance(index, dict) else "") or ""
+    return f"{city} {run} {body.get('asOf', '')}".strip()
 
 
 def _station_value(record: Mapping[str, Any], measure: str) -> Optional[float]:
@@ -166,7 +186,7 @@ def instrument_evidence(hazard: str, zones: Iterable[str], rules: Mapping[str, A
             if value is not None:
                 readings["primary"][zone] = fusion.measure_subscore(hazard, value, rules)
                 basis["primary"]["values"][zone] = value
-                basis["primary"]["runs"][zone] = f"{city} {consensus.get('runId', '')} {consensus.get('asOf', '')}".strip()
+                basis["primary"]["runs"][zone] = _consensus_run(consensus, city)
             today = _get(client, f"/api/v1/station/{station}").get("stationToday")
             if isinstance(today, str) and today:
                 record = _get(client, f"/api/v1/station/{station}/{today}")

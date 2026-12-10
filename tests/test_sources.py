@@ -10,17 +10,26 @@ RULES = rules_engine.load_rules(os.environ["RULES_PATH"])
 ZONE = "JP-13-101"
 
 
-def provider(wind=4.2, temp=8.1, humi=82, wind_max=8.7, tmax=15, humidity_mean=89.6, calls=None, status=200):
+def provider(wind=4.2, temp=8.1, humi=82, wind_max=8.7, tmax=15, humidity_mean=89.6, calls=None, status=200,
+             verdict="verified"):
     def answer(request: httpx.Request) -> httpx.Response:
         if calls is not None:
             calls.append((request.url.path, dict(request.url.params), request.headers))
         if status != 200:
             return httpx.Response(status, json={"error": "no"})
         path = request.url.path
-        if path in ("/api/v1/index", "/api/v1/sub/live"):
+        if path == "/api/v1/index":
             return httpx.Response(200, json={"runId": "run_RUVSx4Esfu", "asOf": "2026-12-10T01:01:02.360Z", "cities": [
                 {"city": "tokyo", "date": "2026-12-10", "wdi": 43, "tdi": 47.6,
                  "index": {"humi": humi, "precip": 0, "temp": temp, "wind": wind}}]})
+        if path == "/api/v1/sub/live":  # as served to a subscription token on 10 December 2026
+            return httpx.Response(200, json={
+                "covers": {"cities": ["osaka", "tokyo"], "count": 2}, "asOf": "2026-12-10T01:01:02.360Z",
+                "subscription": {"city": "tokyo", "from": "2026-12-09", "to": "2027-06-30"},
+                "index": {"runId": "run_RUVSx4Esfu", "nSources": 11, "confidence": "high",
+                          "values": {"temp": temp, "humi": humi, "wind": wind, "precip": 0}},
+                "verdictOracle": {"verdict": verdict, "settlementEligible": verdict == "verified"},
+                "todayAccumulated": {"date": "2026-12-10", "precip": 0, "wind": 3.7}})
         if path == "/api/v1/agent/oracle":
             return httpx.Response(200, json={"index": {"humi": humi, "precip": 0, "temp": temp, "wind": wind},
                                              "wdi": 43, "tdi": 47.6, "rain": False, "verdict": "verified",
@@ -93,7 +102,10 @@ def test_a_value_the_provider_does_not_give_is_an_abstention_not_a_zero():
 def test_the_credential_prefix_picks_the_consensus_endpoint(monkeypatch, key, path, header):
     monkeypatch.setenv("WELLBIAN_API_KEY", key)
     calls = []
-    assert sources.instrument_readings("cyclone", [ZONE], RULES, provider(calls=calls))["primary"] == {ZONE: 0.0}
+    readings, basis = sources.instrument_evidence("cyclone", [ZONE], RULES, provider(wind=33, calls=calls))
+    assert readings["primary"] == {ZONE: 60.0} and basis["primary"]["values"] == {ZONE: 33}
+    if path != "/api/v1/agent/oracle":  # the metered answer names no run
+        assert basis["primary"]["runs"][ZONE] == "tokyo run_RUVSx4Esfu 2026-12-10T01:01:02.360Z"
     first_path, params, headers = calls[0]
     assert first_path == path and params == {"city": "tokyo"}
     if header:
@@ -118,3 +130,9 @@ def test_a_review_weighs_reports_against_the_highest_the_instruments_measured():
     assert intake.peak(history, {"primary": {ZONE: 5.0}, "confirm": {ZONE: 0.0}}) == {
         "primary": {ZONE: 70.0}, "confirm": {ZONE: 80.0}}
     assert intake.peak(history[:1], {})["primary"] == {ZONE: 60.0}  # provider silent: what is on record stands
+
+
+def test_a_consensus_the_provider_does_not_call_verified_is_not_read(monkeypatch):
+    monkeypatch.setenv("WELLBIAN_API_KEY", "wdm_sub_abc")
+    readings = sources.instrument_readings("cyclone", [ZONE], RULES, provider(wind=44, wind_max=44, verdict="mismatch"))
+    assert readings == {"confirm": {ZONE: 80.0}}  # one role alone never produces a score
