@@ -167,7 +167,7 @@ app/oracle/cycle.py      runs a review, its record, the council's debate and sig
 app/oracle/council.py    the hold council: parties, brief, agents' debate, facilitator
 app/oracle/council_llm.py  the same agents speaking through Claude, when a credential is set
 app/oracle/simulate.py   fixture readings and fault scenarios
-app/oracle/sources.py    where the instrument data provider (wellbian) plugs in; not wired yet
+app/oracle/sources.py    the instrument data provider (wellbian): consensus and station record, wind and heat
 app/identity/            Credentials (XLS-70) and the verification gate for releasing secrets
 app/offline/packet.py    the claim a phone signs offline (Ticket, no expiry)
 app/offline/sealed.py    end-to-end encryption of claims and receipts across relays

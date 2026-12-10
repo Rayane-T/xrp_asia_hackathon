@@ -17,7 +17,7 @@
         <td><span class="tag {{ 'reject' if 'held' in r.decision or 'refused' in r.decision or 'not ' in r.decision else 'accept' if r.escrows else 'inform' }}">{{ r.decision }}</span>{% if r.approved %} <span class="muted">under the council's decision</span>{% endif %}{% if r.council %} <span class="muted">signed by {{ r.council }}</span>{% endif %}</td>
         <td>{{ r.reason }}</td><td class="num">{{ r.signers }} of 3</td><td class="num">{{ r.escrows or "" }}</td></tr>{% endfor %}
     </table>
-    {% if demo and d.simulated and d.timeline and d.attestation_hash|length == 64 %}
+    {% if demo and d.timeline and d.attestation_hash|length == 64 %}
       {% if d.waiting and d.council %}{% set c = d.council %}
       <div class="council">
         <h3>Hold council: the rules stop here, the parties decide</h3>
@@ -40,7 +40,7 @@
         </table>
       </div>
       {% elif d.waiting %}<p class="muted">This review is held for the council. Its agents' debate is not on record yet. <form class="inline" method="post" action="/council/{{ d.id }}/open"><button class="ghost">Open the debate</button></form></p>
-      {% else %}<form class="inline" method="post" action="/sim/disaster/{{ d.id }}/reports"><span class="muted">Simulated batch of ground reports:</span> {% for key, item in ground_reports.items() %}<button class="ghost" name="reports" value="{{ key }}" title="{{ item[0] }}">{{ key|replace('_', ' ') }}</button> {% endfor %}</form>{% endif %}
+      {% elif d.simulated %}<form class="inline" method="post" action="/sim/disaster/{{ d.id }}/reports"><span class="muted">Simulated batch of ground reports:</span> {% for key, item in ground_reports.items() %}<button class="ghost" name="reports" value="{{ key }}" title="{{ item[0] }}">{{ key|replace('_', ' ') }}</button> {% endfor %}</form>{% endif %}
     {% endif %}
     {% if d.field %}
     <h3 class="sub">Ground reports from field agents</h3>

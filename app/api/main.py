@@ -28,7 +28,7 @@ from app.disburse import engine, keeper, pool
 from app.fraud import posthoc, precheck
 from app.identity import verify
 from app.offline import gateway, mesh, packet, receipt, sealed
-from app.oracle import attest, council, cycle, field, intake, simulate
+from app.oracle import attest, council, cycle, field, intake, simulate, sources
 from app.rules import engine as rules_engine
 from app.secrets_store import KeyStore
 
@@ -121,8 +121,13 @@ def home() -> RedirectResponse:
 def coordinator(request: Request):
     zones = db.query("SELECT zone_code, name FROM zones ORDER BY zone_code")
     hazards = rules_engine.load_rules(get_settings().rules_path)["hazards"]
+    rules = rules_engine.load_rules(get_settings().rules_path)
+    covered = sources.coverage(rules)
     return templates.TemplateResponse(request, "coordinator.html", _ctx(
         request, zones=zones, hazards=hazards, scenarios=simulate.SCENARIOS,
+        live=sources.configured(), live_credit=sources.ATTRIBUTION,
+        live_hazards={name: h for name, h in hazards.items() if sources.measure_of(name, rules)},
+        live_zones=[dict(z, **covered[z["zone_code"]]) for z in zones if z["zone_code"] in covered],
         levels_json=json.dumps({name: [[str(lv["key"]), lv["label"]] for lv in h["levels"]]
                                 for name, h in hazards.items()})))
 
@@ -229,6 +234,52 @@ async def sim_disaster(request: Request):
     disaster_id = f"{hazards[hazard]['prefix']}-SIM-{int(time.time())}"  # not a ledger call: this handler is async
     _jobs[disaster_id] = "agents are scoring"
     threading.Thread(target=_run_simulation, args=(disaster_id, hazard, zone_level, scenario), daemon=True).start()
+    return RedirectResponse("/coordinator", status_code=303)
+
+
+def _run_live(disaster_id: str, hazard: str, zones: List[str]) -> None:
+    try:
+        settings = get_settings()
+        rules = rules_engine.load_rules(settings.rules_path)
+        try:
+            readings, basis = sources.instrument_evidence(hazard, zones, rules)
+        except sources.SourceNotReady as exc:
+            _jobs[disaster_id] = f"no reading: {exc}"
+            return
+        measured = "; ".join(f"{role} {', '.join(f'{z} {v:g}' for z, v in sorted(b['values'].items()))}"
+                             for role, b in sorted(basis.items()))
+        out = attest.attest(disaster_id, hazard, readings, rules["hazards"][hazard]["weights"],
+                            rules_engine.rules_hash(settings.rules_path), simulated=False, basis=basis)
+        if not out["attested"]:
+            _jobs[disaster_id] = f"wellbian read ({basis['primary']['measure'] if 'primary' in basis else hazard}: {measured}); no attestation: {out['reason']}"
+            return
+        _jobs[disaster_id] = f"attested by {', '.join(out['signers'])}; creating escrows"
+        summary = engine.run_from_attestation(out["hash"])
+        _jobs[disaster_id] = f"{summary['created']} escrows created, {summary['failed']} failed"
+    except Exception as exc:  # shown to the coordinator; details stay in the server log
+        log.exception("live reading failed")
+        _jobs[disaster_id] = f"failed: {type(exc).__name__}"
+
+
+@app.post("/live/disaster")
+async def live_disaster(request: Request):
+    """Read the instrument provider now for the zones picked, then the real path. Nothing is
+    simulated: if the weather is calm no zone reaches the trigger and nothing is attested."""
+    _demo_only()  # the dashboard has no login: its actions exist only in a demo
+    form = await request.form()
+    rules = rules_engine.load_rules(get_settings().rules_path)
+    hazard = str(form.get("hazard", ""))
+    if hazard not in rules["hazards"] or not sources.measure_of(hazard, rules):
+        raise HTTPException(status_code=422, detail="the provider has no measure for this hazard")
+    if not sources.configured():
+        raise HTTPException(status_code=409, detail="the provider is not configured")
+    covered = sources.coverage(rules)
+    zones = sorted(key[5:] for key, value in form.items() if key.startswith("zone_") and value)
+    if not zones or any(not ZONE_RE.match(z) or z not in covered for z in zones):
+        raise HTTPException(status_code=422, detail="pick at least one zone the provider covers")
+    disaster_id = f"{rules['hazards'][hazard]['prefix']}-LIVE-{int(time.time())}"
+    _jobs[disaster_id] = "reading wellbian"
+    threading.Thread(target=_run_live, args=(disaster_id, hazard, zones), daemon=True).start()
     return RedirectResponse("/coordinator", status_code=303)
 
 
@@ -400,7 +451,7 @@ def field_review(disaster_id: str):
 def council_open(disaster_id: str):
     """Open the council's debate on a held review, if it did not open when the review was held."""
     _demo_only()
-    _simulated_disaster(disaster_id)
+    _attested_disaster(disaster_id)
     if not cycle.pending_hold(disaster_id):
         raise HTTPException(status_code=409, detail="no review is waiting for the council")
     _jobs[disaster_id] = "the council's agents are debating"
@@ -417,7 +468,7 @@ def council_sign(disaster_id: str, party: str = Form(..., max_length=32), outcom
     _demo_only()
     if outcome not in council.OUTCOMES or not re.fullmatch(r"[A-Za-z][A-Za-z0-9 _-]{0,31}", party):
         raise HTTPException(status_code=422, detail="unknown party or outcome")
-    _simulated_disaster(disaster_id)
+    _attested_disaster(disaster_id)
     state = cycle.council_state(disaster_id)
     if state is None:
         raise HTTPException(status_code=409, detail="no review is waiting for the council")

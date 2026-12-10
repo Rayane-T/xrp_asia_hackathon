@@ -30,7 +30,8 @@ hazards:                        # one entry per hazard; adding a hazard is a cha
     label: Cyclone
     prefix: TC
     measure: maximum sustained wind (m/s)
-    sources: {primary: wellbian, confirm: wellbian, reports: field_reports}
+    sources: {primary: wellbian_consensus, confirm: wellbian_station, reports: field_reports}
+    instrument: wind             # what app/oracle/sources.py reads from wellbian for this hazard
     weights: {primary: 0.5, confirm: 0.3, reports: 0.2}
     scale: [[17, 10], [25, 40], [33, 60], [44, 80], [54, 100]]
     levels:
@@ -42,7 +43,8 @@ hazards:                        # one entry per hazard; adding a hazard is a cha
     label: Heatwave
     prefix: HW
     measure: wet-bulb globe temperature, WBGT (degrees C)
-    sources: {primary: wellbian, confirm: wellbian, reports: field_reports}
+    sources: {primary: wellbian_consensus, confirm: wellbian_station, reports: field_reports}
+    instrument: wbgt
     weights: {primary: 0.5, confirm: 0.35, reports: 0.15}
     scale: [[28, 20], [31, 45], [33, 65], [35, 85], [37, 100]]
     levels:
@@ -52,6 +54,9 @@ hazards:                        # one entry per hazard; adding a hazard is a cha
       - {key: "37", label: "WBGT 37", value: 37}
 
 oracle:
+  instruments:                  # wellbian serves cities, each tied to one airport station. A zone is read
+    zones:                      # only if it is listed here; the others abstain. See app/oracle/sources.py
+      JP-13-101: {city: tokyo, station: RJTT}
   # A disaster is attested, then reviewed. In the first hours only the instruments speak and the
   # hazard's own weights apply. As ground reports arrive, each review uses these weights: what
   # people see on the ground now counts most. A review can add aid, never take back what was granted.

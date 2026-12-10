@@ -1,16 +1,120 @@
+"""The wellbian client, against answers shaped like the ones its API served on 10 December 2026."""
+import httpx
 import pytest
 
-from app.oracle import sources
+from app.oracle import intake, sources
+from app.rules import engine as rules_engine
+import os
+
+RULES = rules_engine.load_rules(os.environ["RULES_PATH"])
+ZONE = "JP-13-101"
 
 
-def test_wellbian_is_the_only_provider_and_stays_silent_until_it_is_wired_in(monkeypatch):
-    assert sources.PROVIDER == "wellbian"
-    monkeypatch.delenv("WELLBIAN_API_URL", raising=False)
+def provider(wind=4.2, temp=8.1, humi=82, wind_max=8.7, tmax=15, humidity_mean=89.6, calls=None, status=200):
+    def answer(request: httpx.Request) -> httpx.Response:
+        if calls is not None:
+            calls.append((request.url.path, dict(request.url.params), request.headers))
+        if status != 200:
+            return httpx.Response(status, json={"error": "no"})
+        path = request.url.path
+        if path in ("/api/v1/index", "/api/v1/sub/live"):
+            return httpx.Response(200, json={"runId": "run_RUVSx4Esfu", "asOf": "2026-12-10T01:01:02.360Z", "cities": [
+                {"city": "tokyo", "date": "2026-12-10", "wdi": 43, "tdi": 47.6,
+                 "index": {"humi": humi, "precip": 0, "temp": temp, "wind": wind}}]})
+        if path == "/api/v1/agent/oracle":
+            return httpx.Response(200, json={"index": {"humi": humi, "precip": 0, "temp": temp, "wind": wind},
+                                             "wdi": 43, "tdi": 47.6, "rain": False, "verdict": "verified",
+                                             "credits": {"left": 99}})
+        if path == "/api/v1/station/RJTT":
+            return httpx.Response(200, json={"station": {"icao": "RJTT"}, "stationToday": "2026-12-10"})
+        if path == "/api/v1/station/RJTT/2026-12-10":
+            return httpx.Response(200, json={"date": "2026-12-10", "revision": "08850459a5a5aa84", "values": {
+                "tmax": tmax, "humidityMean": humidity_mean, "windMean": 6.3, "windMax": wind_max,
+                "units": {"temperature": "°C", "wind": "m/s", "humidity": "%"}}})
+        return httpx.Response(404, json={"error": "unknown"})
+    return httpx.Client(base_url="https://wellbian.test", transport=httpx.MockTransport(answer))
+
+
+@pytest.fixture(autouse=True)
+def env(monkeypatch):
+    monkeypatch.setenv("WELLBIAN_API_URL", "https://wellbian.test")
     monkeypatch.delenv("WELLBIAN_API_KEY", raising=False)
+
+
+def test_wellbian_is_the_only_provider_and_is_silent_until_configured(monkeypatch):
+    assert sources.PROVIDER == "wellbian"
+    monkeypatch.delenv("WELLBIAN_API_URL")
     assert not sources.configured()
     with pytest.raises(sources.SourceNotReady, match="not configured"):
-        sources.instrument_readings("earthquake", ["JP-17-204"], {})
-    monkeypatch.setenv("WELLBIAN_API_URL", "https://example.invalid")
-    monkeypatch.setenv("WELLBIAN_API_KEY", "k")
-    with pytest.raises(sources.SourceNotReady, match="not written yet"):
-        sources.instrument_readings("earthquake", ["JP-17-204"], {})
+        sources.instrument_readings("cyclone", [ZONE], RULES)
+
+
+def test_it_reads_only_the_hazards_and_zones_the_rules_declare():
+    assert sources.measure_of("cyclone", RULES) == "wind" and sources.measure_of("heatwave", RULES) == "wbgt"
+    assert sources.measure_of("earthquake", RULES) == "" and sources.measure_of("flood", RULES) == ""
+    assert sources.coverage(RULES) == {ZONE: {"city": "tokyo", "station": "RJTT"}}
+    with pytest.raises(sources.SourceNotReady, match="no measure"):
+        sources.instrument_readings("earthquake", [ZONE], RULES, provider())
+    with pytest.raises(sources.SourceNotReady, match="covers none"):
+        sources.instrument_readings("cyclone", ["JP-17-204"], RULES, provider())
+
+
+def test_calm_weather_scores_zero_for_both_roles():
+    readings, basis = sources.instrument_evidence("cyclone", [ZONE, "JP-17-204"], RULES, provider())
+    assert readings == {"primary": {ZONE: 0.0}, "confirm": {ZONE: 0.0}}  # the zone not covered is left out
+    assert basis["primary"]["values"] == {ZONE: 4.2} and basis["confirm"]["values"] == {ZONE: 8.7}
+    assert basis["primary"]["runs"][ZONE] == "tokyo run_RUVSx4Esfu 2026-12-10T01:01:02.360Z"
+    assert basis["confirm"]["records"][ZONE] == "RJTT 2026-12-10 08850459a5a5aa84"
+
+
+def test_a_typhoon_is_scored_on_the_scale_of_the_rules_from_two_different_products():
+    readings = sources.instrument_readings("cyclone", [ZONE], RULES, provider(wind=33, wind_max=44))
+    assert readings == {"primary": {ZONE: 60.0}, "confirm": {ZONE: 80.0}}
+
+
+def test_heat_is_read_as_a_wbgt_estimate_from_temperature_and_humidity():
+    assert sources.wbgt(30, 60) == pytest.approx(30.95, abs=0.1)  # 0.567 x 30 + 0.393 x 25.5 hPa + 3.94
+    readings, basis = sources.instrument_evidence("heatwave", [ZONE], RULES,
+                                                  provider(temp=30, humi=60, tmax=31, humidity_mean=60))
+    assert basis["primary"]["values"][ZONE] == sources.wbgt(30, 60)
+    assert 40 < readings["primary"][ZONE] < readings["confirm"][ZONE] < 80
+
+
+def test_a_value_the_provider_does_not_give_is_an_abstention_not_a_zero():
+    readings, basis = sources.instrument_evidence("cyclone", [ZONE], RULES, provider(wind_max=None))
+    assert readings == {"primary": {ZONE: 0.0}} and set(basis) == {"primary"}
+
+
+@pytest.mark.parametrize("key,path,header", [
+    ("", "/api/v1/index", None),
+    ("wdm_sub_abc", "/api/v1/sub/live", ("authorization", "Bearer wdm_sub_abc")),
+    ("wdm_key_abc", "/api/v1/agent/oracle", ("x-api-key", "wdm_key_abc")),
+])
+def test_the_credential_prefix_picks_the_consensus_endpoint(monkeypatch, key, path, header):
+    monkeypatch.setenv("WELLBIAN_API_KEY", key)
+    calls = []
+    assert sources.instrument_readings("cyclone", [ZONE], RULES, provider(calls=calls))["primary"] == {ZONE: 0.0}
+    first_path, params, headers = calls[0]
+    assert first_path == path and params == {"city": "tokyo"}
+    if header:
+        assert headers[header[0]] == header[1]
+    assert all("authorization" not in h and "x-api-key" not in h for _, _, h in calls[1:])  # station records are public
+
+
+def test_refusals_are_reported_without_the_credential(monkeypatch):
+    monkeypatch.setenv("WELLBIAN_API_KEY", "something-else")
+    with pytest.raises(sources.SourceNotReady, match="neither"):
+        sources.instrument_readings("cyclone", [ZONE], RULES, provider())
+    monkeypatch.setenv("WELLBIAN_API_KEY", "wdm_key_secret")
+    for status, word in ((401, "credential"), (402, "payment"), (429, "free tier"), (500, "error")):
+        with pytest.raises(sources.SourceNotReady, match=word) as caught:
+            sources.instrument_readings("cyclone", [ZONE], RULES, provider(status=status))
+        assert "wdm_key_secret" not in str(caught.value)
+
+
+def test_a_review_weighs_reports_against_the_highest_the_instruments_measured():
+    history = [{"informs": {"primary": {ZONE: 60.0}, "confirm": {ZONE: 80.0}}},
+               {"informs": {"primary": {ZONE: 70.0}, "confirm": {ZONE: 10.0}, "reports": {ZONE: 99.0}}}]
+    assert intake.peak(history, {"primary": {ZONE: 5.0}, "confirm": {ZONE: 0.0}}) == {
+        "primary": {ZONE: 70.0}, "confirm": {ZONE: 80.0}}
+    assert intake.peak(history[:1], {})["primary"] == {ZONE: 60.0}  # provider silent: what is on record stands

@@ -15,6 +15,17 @@
     <p><button type="submit">Inject disaster</button></p>
   </form>
 </section>
+<section>
+  <h2>Read the instruments now <span class="tag inform">wellbian</span></h2>
+  {% if live and live_zones and live_hazards %}
+  <p class="muted">Real readings, nothing simulated: the consensus for the city and the record of its airport station. In calm weather no zone reaches the trigger and nothing is attested. Zones the provider does not cover are not listed.</p>
+  <form method="post" action="/live/disaster">
+    <p><label>Hazard <select name="hazard">{% for name, h in live_hazards.items() %}<option value="{{ name }}">{{ h.label }}: {{ h.measure }}</option>{% endfor %}</select></label></p>
+    <p>{% for z in live_zones %}<label><input type="checkbox" name="zone_{{ z.zone_code }}" value="1" checked> {{ z.name }} <span class="muted">{{ z.zone_code }}, read as {{ z.city }} / {{ z.station }}</span></label> {% endfor %}</p>
+    <p><button type="submit">Read wellbian</button> <a class="muted" href="{{ live_credit[1] }}" rel="noopener">{{ live_credit[0] }}</a></p>
+  </form>
+  {% else %}<p class="muted">Not configured: set WELLBIAN_API_URL in .env. Until then every disaster is simulated.</p>{% endif %}
+</section>
 {% endif %}
 <div data-refresh="/frag/coordinator"></div>
 {% endblock %}

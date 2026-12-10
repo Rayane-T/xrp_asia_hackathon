@@ -24,17 +24,23 @@ Each agent owns one independent source and turns it into a 0 to 100 sub-score pe
 
 | Hazard | Measure | Instruments (primary and confirmation) | Reports |
 | --- | --- | --- | --- |
-| Earthquake | seismic intensity (shindo) | wellbian | field reports read by a language model |
-| Flood | rain in 24 h (mm) | wellbian | same |
-| Cyclone | maximum sustained wind (m/s) | wellbian | same |
-| Heatwave | WBGT (°C) | wellbian | same |
+| Earthquake | seismic intensity (shindo) | none: wellbian has no seismic data | field reports read by a language model |
+| Flood | rain in 24 h (mm) | none yet: no 24-hour total in what was read of the API | same |
+| Cyclone | maximum sustained wind (m/s) | wellbian: consensus wind, station's strongest wind of the day | same |
+| Heatwave | WBGT (°C) | wellbian: estimate from temperature and humidity, consensus and station | same |
 
-The instrument data will come from a single provider, wellbian, whose API is not available yet.
-`app/oracle/sources.py` is the one place where it plugs in, and it calls nothing for now. Open
-point: the committee is built on independent sources, so what the two instrument agents each read
-from one provider has to be decided when the API is known.
+The instrument data comes from a single provider, wellbian (Wellbian Labs, "Weather Data Market",
+documented at weathermarket.io/docs), through `app/oracle/sources.py`. It serves weather for a
+catalogue of cities, each tied to one airport station. The primary agent reads the provider's
+consensus for the city; the confirmation agent reads the station's own record of the day. The two
+are not independent, since the station is one of the feeds behind the consensus: the confirmation
+checks the consensus against one named instrument. Of the registry's zones only Chiyoda has a
+city in the catalogue (Tokyo, station RJTT); the Ishikawa zones have none and are not read.
+A real reading starts from the coordinator's page ("Read the instruments now"), and a review of a
+real disaster reads the provider again and publishes the highest measured since the first
+attestation. Earthquakes and floods still exist only as simulations.
 
-**In this prototype every source is simulated** (fixture readings with independent noise
+**Outside that live reading every source is simulated** (fixture readings with independent noise
 and four fault scenarios). The one exception is the reports source after the first
 payment: field agents can write real ground reports (see "Ground reports from field agents"
 below). Everything after the readings is real: signatures, multisig,
@@ -524,4 +530,14 @@ None of these is decided, and none was decided here.
 9. **Devnet.** The review cycle, the council, the offline claim, the fraud response and the
    dashboard have still not run there. The new dashboard test can do it in one command, but it
    must use accounts of its own (decision 118).
+10. **What wellbian cannot give** (10 December). No seismic data, so the earthquake scenario of the
+    demo stays simulated; no city in Ishikawa, so only Chiyoda is read. Add another provider for
+    earthquakes, or move the demo to a hazard and a city wellbian covers?
+11. **Free tier and licence.** The free values may be displayed but not presented as
+    settlement-grade, and payouts here are a settlement. A real deployment needs the paid access,
+    which is bought with XRP on Mainnet, where this code refuses to run.
+12. **Flood.** The consensus gives rain now and the station record only says whether it rained.
+    A 24-hour total needs the paid history, whose format was not available to read.
+13. **Continuous monitoring.** A person presses "Read the instruments now". Nothing watches the
+    provider on its own.
 

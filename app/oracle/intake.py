@@ -5,8 +5,9 @@ field_reports) and feeds them to the review cycle (cycle.py) as the reports sour
 
   receive  the agent's signed report is checked and stored, with its text and signature
   score    the scorer's answer is stored next to it, whole
-  review   the instruments republish what they measured, the reports source publishes the
-           mean per zone of the reports counted, and the three agents decide as for any review
+  review   the instruments publish the highest they measured (read again from the provider for a
+           real disaster), the reports source publishes the mean per zone of the reports
+           counted, and the three agents decide as for any review
 
 In this prototype the server holds the field agents' keys, as it holds every other key: the
 agent picks its name on the page and the server signs. A real agent signs on its own phone
@@ -15,16 +16,19 @@ and sends the signed message; `receive` then does only the checking.
 from __future__ import annotations
 
 import json
+import logging
 import time
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 from app import db, xrpl_client as xc
 from app.config import get_settings
-from app.oracle import attest, cycle, field, review
+from app.oracle import attest, cycle, field, review, sources
 from app.oracle.agents import Message
 from app.rules import engine as rules_engine
 from app.secrets_store import KeyStore
 from xrpl.wallet import Wallet
+
+log = logging.getLogger("relief.intake")
 
 
 def _rules() -> Mapping[str, Any]:
@@ -156,20 +160,54 @@ def waiting(disaster_id: str) -> int:
                       "AND review_block IS NULL", (disaster_id,))["n"])
 
 
+def peak(history: List[Mapping[str, Any]], fresh: Mapping[str, Mapping[str, float]]) -> Dict[str, Dict[str, float]]:
+    """Pure. The highest sub-score each instrument role published for each zone, over every round
+    on record and the reading just made. A storm that has passed still happened: a review weighs
+    the ground reports against the worst the instruments measured, not against today's calm."""
+    out: Dict[str, Dict[str, float]] = {}
+    for informs in [b["informs"] for b in history] + [fresh]:
+        for role in ("primary", "confirm"):
+            for zone, value in informs.get(role, {}).items():
+                kept = out.setdefault(role, {})
+                kept[zone] = max(kept.get(zone, 0.0), float(value))
+    return out
+
+
+def instruments(disaster_id: str) -> Tuple[Dict[str, Dict[str, float]], Dict[str, Dict[str, Any]]]:
+    """What the instrument roles publish at a review, and its basis. A simulated disaster
+    republishes its first readings. A real one is read again from the provider, and each role
+    publishes the highest it has measured since the first attestation."""
+    history = cycle.blocks(disaster_id)
+    first = history[0]["informs"]
+    disaster = db.one("SELECT hazard, simulated FROM disasters WHERE id = %s", (disaster_id,))
+    if disaster["simulated"]:
+        return {role: dict(values) for role, values in first.items() if role in ("primary", "confirm")}, {}
+    fresh: Dict[str, Dict[str, float]] = {}
+    basis: Dict[str, Dict[str, Any]] = {}
+    try:
+        fresh, basis = sources.instrument_evidence(disaster["hazard"], zones_of(disaster_id), _rules())
+    except sources.SourceNotReady as exc:  # the review still runs, on the readings already on record
+        log.warning("instruments not read again for %s: %s", disaster_id, exc)
+    out = peak(history, fresh)
+    for role in out:
+        basis.setdefault(role, {"provider": sources.PROVIDER, "note": "not read again at this review"})
+        basis[role]["published"] = "highest measured since the first attestation"
+    return out, basis
+
+
 def readings(disaster_id: str) -> Tuple[Dict[str, Dict[str, float]], Dict[str, Dict[str, Any]], List[int]]:
-    """The readings for a review made from ground reports: the instruments republish what they
-    measured at the first attestation, the reports source publishes field.zone_subscores.
+    """The readings for a review made from ground reports: the instrument roles publish what
+    `instruments` gives, the reports source publishes field.zone_subscores.
     Returns (readings, basis, ids of the reports this review looks at)."""
     _, needed, _ = field.config(_rules())
-    first = cycle.blocks(disaster_id)[0]["informs"]
-    out = {role: dict(values) for role, values in first.items() if role in ("primary", "confirm")}
+    out, basis = instruments(disaster_id)
     rows = usable(disaster_id)
     subscores = field.zone_subscores(rows, needed)
     if subscores:
         out["reports"] = subscores
     # Marked as looked at: every report of a zone that made the reading, also an agent's older
     # ones that its latest replaced. Reports of a zone still short of agents keep waiting.
-    return out, {"reports": field.digest(rows, needed)}, [int(r["id"]) for r in rows if r["zone_code"] in subscores]
+    return out, {**basis, "reports": field.digest(rows, needed)}, [int(r["id"]) for r in rows if r["zone_code"] in subscores]
 
 
 def due(disaster_id: str) -> Tuple[int, str]:

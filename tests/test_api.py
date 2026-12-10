@@ -114,3 +114,27 @@ def test_field_page_renders_and_escapes_what_agents_write(client, monkeypatch):
         pytest.skip("needs Postgres with the field_reports table")
     r = client.get("/field", params={"msg": "<script>alert(1)</script>"})
     assert r.status_code == 200 and "Field agent" in r.text and "<script>alert" not in r.text
+
+
+def test_live_reading_route_validates_its_input_and_exists_only_in_demo_mode(client, monkeypatch):
+    started = []
+    monkeypatch.setattr(main, "_run_live", lambda *args: started.append(args))
+    monkeypatch.setenv("WELLBIAN_API_URL", "https://wellbian.test")
+    _demo(monkeypatch, False)
+    assert client.post("/live/disaster", data={"hazard": "cyclone", "zone_JP-13-101": "1"}).status_code == 404
+    _demo(monkeypatch, True)
+    assert client.post("/live/disaster", data={"hazard": "earthquake", "zone_JP-13-101": "1"}).status_code == 422
+    assert client.post("/live/disaster", data={"hazard": "meteor", "zone_JP-13-101": "1"}).status_code == 422
+    assert client.post("/live/disaster", data={"hazard": "cyclone"}).status_code == 422
+    assert client.post("/live/disaster", data={"hazard": "cyclone", "zone_JP-17-204": "1"}).status_code == 422  # not covered
+    assert client.post("/live/disaster", data={"hazard": "cyclone", "zone_x'; DROP TABLE zones;--": "1"}).status_code == 422
+    assert not started
+    monkeypatch.delenv("WELLBIAN_API_URL")
+    assert client.post("/live/disaster", data={"hazard": "cyclone", "zone_JP-13-101": "1"}).status_code == 409
+    monkeypatch.setenv("WELLBIAN_API_URL", "https://wellbian.test")
+    assert client.post("/live/disaster", data={"hazard": "cyclone", "zone_JP-13-101": "1"}).status_code == 303
+    import time
+    deadline = time.time() + 2
+    while not started and time.time() < deadline:
+        time.sleep(0.01)
+    assert started and started[0][1:] == ("cyclone", ["JP-13-101"]) and started[0][0].startswith("TC-LIVE-")
