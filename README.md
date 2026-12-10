@@ -202,6 +202,43 @@ The dashboard has no authentication; it is bound to 127.0.0.1 and must stay ther
 
 `bootstrap.py` is idempotent. After a Devnet reset, run it again and everything is rebuilt.
 
+## Identity check with Sumsub (optional)
+
+By default the identity check is simulated (a national id and a box to tick). With a Sumsub
+sandbox account it becomes a document photo and a selfie on the survivor's phone, at
+`/verify/<household>` (linked from the survivor's page):
+
+1. The page (React, `verify-app/`) opens a check; the bridge asks Sumsub for a short-lived token
+   under a random session id. Sumsub never learns which household it is.
+2. Sumsub's WebSDK takes the document and the selfie. Photos and personal data stay at Sumsub.
+3. The bridge reads the verdict from Sumsub's API over a signed request. Green: the identity
+   bridge issues `RELIEF_VERIFIED` to the household's wallet, the wallet accepts it and the
+   escrows are released, exactly as after the simulated check. Red: nothing is issued and the
+   refusal is recorded.
+
+Set up: in Sumsub's dashboard switch on "Sandbox mode", create an app token with its secret key
+and a verification level (identity document and selfie), put them in `.env` as
+`SUMSUB_APP_TOKEN`, `SUMSUB_SECRET_KEY` and `SUMSUB_LEVEL_NAME`, then
+`python scripts/upgrade_db.py` (adds the `kyc_sessions` table to a database that already
+exists) and `docker compose up -d --build app`. Without the keys the same page shows the
+simulated check.
+
+- **No tunnel needed.** The page asks the bridge for the verdict every few seconds. A signed
+  webhook (`POST /webhooks/sumsub`, `SUMSUB_WEBHOOK_SECRET`) is also accepted, but Sumsub only
+  calls a public HTTPS address; a webhook is only a hint to read the verdict from the API, so a
+  forged one releases nothing.
+- **Sandbox limits.** The sandbox runs no real check and returns mock document data, so the
+  document number is not compared with the registry unless `SUMSUB_MATCH_REGISTRY=1` (the
+  production behaviour: the number must hash to the registry's national id). In demo mode the
+  page has two buttons that set the sandbox verdict by hand.
+- **Camera.** A browser gives the camera only to `localhost` or an HTTPS address: to use a real
+  phone, open the page through an HTTPS tunnel and add its host name to `ALLOWED_HOSTS`.
+- **Status.** Tested with stand-ins for Sumsub and for the ledger (`tests/test_kyc.py`) and in a
+  browser. Not yet run against a real Sumsub sandbox account, nor on a ledger.
+
+The page's build is committed in `app/web/static/verify/`, so Node is not needed to run the
+demo. To change the page: `cd verify-app && npm ci && npm run build`.
+
 ## Audit it yourself
 
 ```sh
@@ -248,9 +285,12 @@ app/offline/receipt.py   signed receipt sent back to the phone
 app/fraud/precheck.py    duplicate identity (also across two disaster areas), shared wallet, address stacking, denylist
 app/fraud/posthoc.py     collector detection on ledger payments, freeze, clawback
 app/api/main.py          dashboard and API; simulation routes only when DEMO_MODE=1
-app/web/                 templates and static files (no third-party script)
+app/identity/kyc.py      identity provider (Sumsub): signed API calls, sessions, verdict, webhook signature
+app/api/verify_app.py    routes of the identity check page; the only page with a wider Content-Security-Policy
+verify-app/              React source of the identity check page (built into app/web/static/verify/)
+app/web/                 templates and static files (no third-party script outside the identity check page)
 app/registry.py          synthetic households and the six wards (Osaka Bay, Tokyo Bay)
-db/init/                 schema, field reports table and the least-privilege application role
+db/init/                 schema, field reports and identity check tables, and the least-privilege application role
 scripts/                 init_env, check_amendments, verify_vault, bootstrap, demo_flow, audit
 docs/NOTE.md             assumptions, threat model, conditions for real deployment
 dev/                     local xrpld config, ledger closer, pre-commit secret scan

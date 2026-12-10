@@ -49,6 +49,13 @@ services:
       WELLBIAN_API_URL: ${WELLBIAN_API_URL:-}
       WELLBIAN_API_KEY: ${WELLBIAN_API_KEY:-}
       WATCH_EVERY_SECONDS: ${WATCH_EVERY_SECONDS:-}
+      # Optional: the identity provider. Empty means the simulated identity check.
+      SUMSUB_APP_TOKEN: ${SUMSUB_APP_TOKEN:-}
+      SUMSUB_SECRET_KEY: ${SUMSUB_SECRET_KEY:-}
+      SUMSUB_LEVEL_NAME: ${SUMSUB_LEVEL_NAME:-}
+      SUMSUB_WEBHOOK_SECRET: ${SUMSUB_WEBHOOK_SECRET:-}
+      SUMSUB_MATCH_REGISTRY: ${SUMSUB_MATCH_REGISTRY:-}
+      ALLOWED_HOSTS: ${ALLOWED_HOSTS:-}
     volumes:
       # Same encrypted keystore as the host-side scripts, so both see the same accounts.
       - ./.secrets:/srv/.secrets
