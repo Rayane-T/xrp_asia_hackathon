@@ -32,10 +32,15 @@ donor vault ──▶ one escrow per household per donor ──┬──▶ paid
 ```
 
 1. **Typhoon attested.** Three software agents each read one source and turn it into a 0 to
-   100 score per ward. For the wind, two of them read instruments from a weather data
-   provider (wellbian): the consensus for the city, and the strongest wind of the day at its
-   airport station, Kansai International for the wards on Osaka Bay. The third reads ground
-   reports. A ward is paid from 25 m/s of sustained wind. They exchange signed messages: each publishes its
+   100 score per ward. A typhoon needs two signals at the same moment. The first agent reads
+   the official bulletin of the country's meteorological agency (Japan: JMA): is a typhoon
+   active, and is the ward inside its storm area, 25 m/s or more. The second reads the wind a
+   weather data provider (wellbian) measures now: the consensus for the city, held down to the
+   record of its airport station, Kansai International for the wards on Osaka Bay. Each signs
+   only where its own source reaches the trigger, so a bulletin without wind pays nothing and
+   wind without a bulletin pays nothing. A watch reads both at a fixed interval and sets aside
+   a source that is too old: the question is whether there is a typhoon now, not three hours
+   ago. The third agent reads ground reports, later. They exchange signed messages: each publishes its
    reading, a coordinator proposes one fused score, each agent accepts or refuses with a
    reason. Before signing, an agent recomputes the fusion and rebuilds the exact
    transaction. The committee account needs two of three signatures, and its master key is
@@ -83,6 +88,7 @@ a public node with no database and no key, the rule on overlapping disasters inc
 | Part | Code |
 | --- | --- |
 | Oracle agents, fusion, attestation | `app/oracle/` |
+| The two signals, the official source per country, the watch | `app/oracle/sources.py`, `official.py`, `watch.py` |
 | Rules and allocation | `rules.yaml`, `app/rules/engine.py` |
 | Vault, escrows, batches, keeper | `app/disburse/` |
 | Identity credential and release gate | `app/identity/` |
@@ -95,9 +101,12 @@ a public node with no database and no key, the rule on overlapping disasters inc
 ## What is real, what is simulated
 
 Real: signatures, the two-of-three multisig, the attestation, vault, escrows, credentials,
-freeze and clawback, all against an XRPL node. The wind can be read for real from the
-provider, but a calm day attests nothing, so the typhoon of the demo is a simulated reading,
-and so is the flood, which has no instrument yet. Also simulated: the ID check and both
+freeze and clawback, all against an XRPL node. Both signals can be read for real, but there
+is no typhoon over Japan in December: the provider gave a calm wind and the agency's list of
+active typhoons was empty. So the typhoon of the demo is played: answers in the shape of the
+agency's and the provider's are given to the real parsers, and the attestation is marked
+simulated on the ledger. The shape of the agency's bulletin for an active typhoon is assumed,
+since none could be read. The flood is simulated too and has no instrument yet. Also simulated: the ID check and both
 radios (Bluetooth and LoRa). Nothing has run on a phone or a relay box.
 
 Status: the full flow passes on a local standalone node, with more than 240 automated tests

@@ -12,9 +12,12 @@ issuer, and only the issuer address changes.
 
 A typhoon comes up Osaka Bay. Five wards of Osaka on the shore (Konohana, Minato, Taisho,
 Suminoe, Nishiyodogawa) and one ward on Tokyo Bay (Koto) are registered, with 35 synthetic
-households. Two agents read the wind: one the provider's consensus for the city, the other the
-strongest wind of the day at its airport station, which for Osaka is Kansai International, on
-the bay itself. Above 25 m/s a ward is paid. Three donors fund the aid under different
+households. A ward is paid only when two signals are true at the same moment, each read by its
+own agent: the official bulletin of the Japan Meteorological Agency puts the ward inside the
+typhoon's storm area (25 m/s or more), and a weather data provider measures that wind in the
+city right now. A bulletin without wind pays nothing; wind without a bulletin pays nothing. A
+watch asks the question at a fixed interval and sets aside any source that is too old, so the
+answer is about now. Three donors fund the aid under different
 conditions. Then the rain and the surge follow, a second disaster on the same streets while the
 first aid is still running, and people start trying to be paid twice.
 
@@ -61,10 +64,18 @@ Beyond the brief:
   parties sign the same decision. The council is a ledger account with a 3 of 5 signer list, so the
   ledger enforces it. The debate is scripted by default and uses real Claude calls when an
   Anthropic credential is set (`ANTHROPIC_API_KEY` in `.env`).
-- **Real instruments for the wind**: the two instrument agents read wellbian (Weather Data
-  Market) for the typhoon's wind, consensus and airport station, from the coordinator's page.
-  On a calm day nothing reaches the trigger and nothing is attested, so the demo's typhoon is a
-  simulated reading; everything after the reading is the same code and the same ledger.
+- **Two signals at the same moment**: one agent reads the official typhoon bulletin of the
+  country's agency (Japan: JMA, `app/oracle/official.py`), the other the wind wellbian (Weather
+  Data Market) measures now: the consensus for the city, held down to what its airport station
+  recorded. Each agent signs only where its own source reaches the trigger, so both are needed.
+  The official source is one adapter per country: another country is one function and one line
+  of `rules.yaml`. Only Japan is built.
+- **A watch, not a button**: `app/oracle/watch.py` reads both signals at a fixed interval
+  (`WATCH_EVERY_SECONDS`), with the time of each source, and puts a ward to the committee only
+  when both are current and both reach the trigger. A ward already in a running typhoon is not
+  attested twice. There is no typhoon in December, so the dashboard can play one: four readings
+  of an approaching typhoon, served to the real parsers in the shape of the agency's and the
+  provider's answers. Only the last one, landfall, is attested.
 - **Hazards are rules, not code**: typhoon, flood and heatwave are each defined in `rules.yaml`
   only. The flood is what follows the typhoon in the demo; it has no instrument yet and is
   simulated.
@@ -85,12 +96,14 @@ Beyond the brief:
 
 ## Status
 
-Everything below passes on a local standalone node: 244 automated tests, including the
+Everything below passes on a local standalone node: 256 automated tests, including the
 attacks that must fail, with none skipped (last full run: 10 December 2026, with the typhoon
-scenario and the rule on overlapping disasters). The same day the demo of
-[docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md) was played through the dashboard on that node:
-typhoon, 38 escrows, claim, a flood on two of the same wards (10 households already reached, 8
-paid the difference, 2 nothing more), live expiry and return, and the ledger-only audit reporting 60 escrows checked with no finding.
+scenario, the two signals and the watch). The same day the demo of
+[docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md) was played through the dashboard on that node: the
+watch plays an approaching typhoon and attests it at the fourth reading only, 64 escrows for 25
+households, claim, a flood on two of the same wards (10 households already reached, 8 paid the
+difference, 2 nothing more), live expiry and return, and the ledger-only audit reporting 85
+escrows checked with no finding.
 
 The Devnet runs below date from 7 December, when the scenario was still a simulated earthquake.
 They exercised the same vault, Batch, escrow, credential and expiry code. The typhoon scenario
@@ -123,7 +136,7 @@ dashboard. These pass on the local node only.
 | Review cycle: no change, top up, hold, chained on the ledger | Works locally, also through the dashboard's own routes |
 | Hold council: agents' debate, 3 of 5 signatures, review under the decision, audit | Works locally with the scripted voice (ledger test run on 8 December 2026). The Claude voice has not been run for a hold on a ledger |
 | Rules engine, three donor layers, caps and windows, overlapping disasters paid once | Works locally (ledger test and dashboard run of 10 December 2026) |
-| Oracle committee, 2 of 3 multisig attestation, three hazards | Works locally. The wind can be read from wellbian (a calm day was read: nothing attested); the typhoon and the flood of the demo are simulated readings |
+| Oracle committee, 2 of 3 multisig attestation, three hazards | Works locally. The typhoon needs two signals at once, the JMA bulletin and wellbian's wind: the logic and the watch are tested locally with answers in the shape of both services. wellbian was read for real on a calm day. JMA's list of active typhoons was read for real and was empty; the format of the bulletin of an active typhoon is assumed, not verified. The typhoon and the flood of the demo are simulated |
 | Fraud pre-check, Credentials, release gate | Works locally; the ID check is simulated |
 | Offline claim, two-tier mesh, sealing, receipts, revocation | Works locally; both radios are simulated |
 | Post-hoc fraud, freeze, clawback | Works locally |
@@ -211,7 +224,9 @@ app/oracle/cycle.py      runs a review, its record, the council's debate and sig
 app/oracle/council.py    the hold council: parties, brief, agents' debate, facilitator
 app/oracle/council_llm.py  the same agents speaking through Claude, when a credential is set
 app/oracle/simulate.py   fixture readings and fault scenarios
-app/oracle/sources.py    the instrument data provider (wellbian): consensus and station record, wind and heat
+app/oracle/sources.py    the two signals of a typhoon, and the instrument provider (wellbian): wind and heat
+app/oracle/official.py   the official typhoon bulletin, one adapter per country (Japan: JMA)
+app/oracle/watch.py      the typhoon watch: both signals at a fixed interval, and the played typhoon of the demo
 app/identity/            Credentials (XLS-70) and the verification gate for releasing secrets
 app/offline/packet.py    the claim a phone signs offline (Ticket, no expiry)
 app/offline/sealed.py    end-to-end encryption of claims and receipts across relays

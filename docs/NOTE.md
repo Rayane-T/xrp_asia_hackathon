@@ -28,7 +28,7 @@ Each agent owns one independent source and turns it into a 0 to 100 sub-score pe
 
 | Hazard | Measure | Instruments (primary and confirmation) | Reports |
 | --- | --- | --- | --- |
-| Typhoon | maximum sustained wind (m/s) | wellbian: consensus wind for the city, strongest wind of the day at its airport station | field reports read by a language model |
+| Typhoon | maximum sustained wind (m/s) | primary: the official bulletin of the country's agency (Japan: JMA), the wind it gives the ward. Confirmation: wellbian, the wind measured now. Both needed, see section 10 | field reports read by a language model |
 | Flood | rain in 24 h (mm) | none yet: no 24-hour total in what was read of the API | same |
 | Heatwave | WBGT (°C) | wellbian: estimate from temperature and humidity, consensus and station | same |
 
@@ -38,8 +38,10 @@ strong one (44 m/s) tier 3, and a violent one (54 m/s) scores 100.
 
 The instrument data comes from a single provider, wellbian (Wellbian Labs, "Weather Data Market",
 documented at weathermarket.io/docs), through `app/oracle/sources.py`. It serves weather for a
-catalogue of cities, each tied to one airport station. The primary agent reads the provider's
-consensus for the city; the confirmation agent reads the station's own record of the day. The two
+catalogue of cities, each tied to one airport station. For a heatwave the primary agent reads the
+provider's consensus for the city and the confirmation agent the station's own record of the day;
+for a typhoon both products feed the confirmation agent and the primary agent reads the official
+bulletin (section 10). The two
 are not independent, since the station is one of the feeds behind the consensus: the confirmation
 checks the consensus against one named instrument. Every ward of the registry is read: the five
 wards on Osaka Bay as Osaka, whose station is RJBB (Kansai International, on the bay), and Koto
@@ -615,3 +617,63 @@ before decision 122. A typhoon attested from real readings has not been seen eit
   and by `scripts/demo_flow.py`, not there.
 - Decision 122 looks at each donor separately. A household that holds aid from one donor only
   still gets the top-up from the others, since it was hit twice.
+
+## 10. Two signals at the same moment, and the watch (10 December 2026)
+
+The project owner asked one question: is there a typhoon now, at the moment the funds would be
+unlocked, and not three hours ago. The answer was built the same day.
+
+### What changed
+
+| # | Decision | Why | Instead of |
+| --- | --- | --- | --- |
+| 129 | A typhoon is paid on two signals that must be true in the same reading. The primary agent reads the official bulletin of the country's agency: the wind the latest analysis gives the ward, from the typhoon's position and its two radii. The confirmation agent reads the wind wellbian measures now. Each agent signs only where its own source reaches the trigger (an existing rule of `agents.py`), so the two together are an AND enforced by the 2 of 3 signer list. Ground reports cannot replace either at the first attestation: they come later | Wind without a bulletin is a gale, and the fund is for typhoons. A bulletin without wind is a typhoon that has not arrived or has passed. Two unrelated sources, one that names the event and one that measures it, are also harder to fool than two products of one provider | The two wellbian products as the two instrument roles (decision 120): they are not independent, and neither says "typhoon" |
+| 130 | The bulletin is turned into a wind at the ward: the maximum at the centre, 25 m/s at the edge of the storm area, 15 m/s at the edge of the gale area, linear in between, nothing outside. Just outside the storm area it stays under 25 whatever the rounding. On the scale of the rules 25 m/s is the trigger, so "inside the storm area" and "the bulletin's agent can sign" are the same thing. Where the area is not round, its narrow side is used | The agency publishes a position and radii, not a wind per ward. This is an estimate of where the ward is in the typhoon, and it is named as such in the signed basis. The measurement is the other agent's job | A yes or no, which the fusion and the tiers could not use |
+| 131 | The wind "now" is the provider's consensus held down to what the airport station recorded today: the lower of the two | The station record is a maximum over the day, so it cannot say "now" by itself; the consensus can, and the station keeps it honest against one named instrument | The station's maximum of the day as its own role, which could pay in the evening for the wind of the morning |
+| 132 | Every source carries its time and an old one is not read: a bulletin older than `oracle.official.<country>.max_age_minutes` (200 for JMA, which issues an analysis every three hours and every hour near land), a consensus older than `oracle.instruments.max_age_minutes` (45), or a consensus with no time at all. Not read means the agent abstains, and one agent alone attests nothing. An agency that does not answer, or a bulletin that cannot be parsed, is an abstention too, never a zero and never a guess | The question is about now. A source that cannot show it is current cannot answer it | Trusting the latest answer whatever its age |
+| 133 | The official source is one adapter per country: a function that returns `Bulletin`s (position, time, maximum wind, two radii), declared under `oracle.official` in the rules. A zone belongs to the country its code starts with. Only Japan is built and tested | The jury is international and typhoons do not stop at Japan. The next countries are the ones typhoons hit most: the Philippines (PAGASA), Taiwan (CWA), China (CMA), Vietnam, South Korea (KMA). Each needs its adapter and its wards, zones and a wellbian city; none of their feeds has been read | A JMA client wired into the agents |
+| 134 | A watch (`app/oracle/watch.py`) reads both signals at a fixed interval when `WATCH_EVERY_SECONDS` is set, never faster than `oracle.watch.min_seconds` (60). It holds no key: with a positive reading it asks the committee, and the ordinary path follows. Only the wards where both signals reach the trigger are put to the committee. A ward already paid by a typhoon that still accepts reviews is not attested again; what follows for it is the review cycle | Nobody should have to press a button when a typhoon lands, and the same typhoon read ten minutes later must not be a second disaster. An agent refuses a whole attestation when its source does not support one ward of it, so the wards are filtered before | The button of the coordinator's page alone |
+| 135 | The demo's typhoon is played through the watch: four readings (far away; inside the storm area but no wind yet; wind but a bulletin five hours old; landfall). Answers in the shape of the agency's and the provider's are served to the real clients through a local transport, so parsing, staleness, the two signals and everything after are the real code. The attestation is marked simulated, on the ledger too | There is no typhoon over Japan in December, and the three refusals are the point of the design: they are worth showing | Numbers injected straight into the agents, which is what the "Inject a simulated disaster" form still does for the flood and for the fault scenarios |
+| 136 | The weights of the typhoon are unchanged (0.5 bulletin, 0.3 measured wind, 0.2 reports) | Changing them changes every score of the tests and of the walkthrough page, a day before the deadline. It is open below | Giving the measurement the larger weight |
+
+### What was run
+
+On 10 December 2026, on a fresh local standalone node with Postgres 16:
+
+| What | Result |
+| --- | --- |
+| Full suite, ledger tests included | 256 passed, none skipped (255 in the full run and the watch's ledger test, corrected and run again by itself). New: the bulletin's wind by distance, the JMA adapter on the assumed shape, both signals needed, stale sources set aside, the watch's decision per ward, the played typhoon attested once on a real ledger and not again at the next reading |
+| The demo of `docs/DEMO_SCRIPT.md` through the dashboard's routes, on fresh accounts under `rules.yaml` | "Play an approaching typhoon": three readings refused in 14 seconds (no typhoon; bulletin without wind; wind with a bulletin five hours old), the fourth attested by the bulletin's agent and the wind's agent 46 seconds after the button, scores 66.9 to 68.4 on the five wards of the bay (tier 2), nothing for Tokyo, 64 escrows for 25 households (44,437.50 locked). Household 1 refused with a wrong id, then paid 1,500. Flood on Minato and Suminoe: 10 households already held aid, 8 received the difference (household 1: 150, 60 and 90), 2 nothing more, 21 escrows. Every unclaimed escrow cancelled after its expiry: pools back to 99,250, 29,700 and 19,550, down by exactly the 1,500 released |
+| `scripts/audit.py` on those accounts | 85 escrows checked, no finding |
+
+Not run: "Read both sources now" against the real services (neither can be reached from the
+machine used), anything on public Devnet with this scenario, and the watch's own loop over a
+long period (its single reading is what the tests and the demo exercise).
+
+### What was verified, and what was not
+
+- JMA's list of active typhoons (`/bosai/typhoon/data/targetTc.json`) was read for real on
+  10 December 2026: empty, as expected in December. So "no typhoon reads as zero" is a real answer.
+- The detail of an active typhoon (`specifications.json`) could not be read: there was none.
+  `official._jma_bulletin` follows the field names of that file as they are known and refuses
+  what it cannot read. **It has never parsed a real bulletin.** The tests and the played typhoon
+  use the assumed shape. This must be checked against the live feed at the next typhoon, or
+  against an archived file, before any real use.
+- wellbian was read for real on a calm day (section 9). Its consensus carries `asOf`; the metered
+  answer (`/api/v1/agent/oracle`) was not seen with a time, and without one it is not read for a
+  typhoon.
+- From the machine where this was developed the agency's site and wellbian cannot be reached, so
+  the button "Read both sources now" has not been pressed against the real services.
+
+### Still open
+
+- The estimate of decision 130 is linear and symmetric. A real typhoon is neither: the right
+  side is stronger. The fusion sets a pair of readings aside when they are more than 30 points
+  apart, so a ward where the estimate and the measurement differ that much is not attested.
+- Weights (decision 136): the measured wind arguably deserves more than the estimate.
+- The five wards of Osaka share one measured wind; the bulletin tells them apart by a few
+  kilometres only.
+- The watch's memory of its last readings is in the process, for the dashboard. What matters
+  (the attestation, the escrows) is on the ledger and in the database.
+- One reading costs six calls to wellbian for the two cities; the free tier allows 120 an
+  hour, so the watch should not run faster than every five minutes without a key.

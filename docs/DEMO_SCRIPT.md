@@ -17,7 +17,7 @@ returned to its donor if nobody claims it.
   `scripts/init_env.py`).
 - Four tabs open: **Coordinator**, **Survivor** household #1, **Donor: Ngo**, and a terminal.
 - The spending windows of the demo are 5 minutes (NGO), 7 (prefecture) and 10 (national). The
-  NGO escrows created at 0:35 expire at 5:35. For a video of under five minutes, **cut once**
+  NGO escrows are created at about 1:15 and expire five minutes later. For a video of under five minutes, **cut once**
   where the table says so and resume when the countdown on the NGO page is near zero. For a
   live demo, talk through the questions below while it runs down.
 - Numbers below are those of a run on a local node on 10 December 2026. They are the same on
@@ -25,8 +25,11 @@ returned to its donor if nobody claims it.
 
 ## What to say exactly about what is real
 
-The typhoon and the flood are simulated readings: a calm day attests nothing. Everything after
-the reading is real and on the ledger: signatures, the 2 of 3 multisig, the attestation, the
+The typhoon is played: answers in the shape of the agency's bulletin and of the provider's wind
+are given to the real code, and the attestation is marked simulated on the ledger. The flood is
+a simulated reading. The agency's list of active typhoons was read for real and was empty; the
+format of the bulletin of an active typhoon is assumed and has not been checked against a real
+one. Everything after the reading is real and on the ledger: signatures, the 2 of 3 multisig, the attestation, the
 vault, the Batches, the escrows, the credential, the expiry, the refund. The ID check and the
 radios of the offline claim are simulated. On public Devnet, the 13 vault, Batch and escrow
 checks pass and one full run of the command-line demo passed on 7 December, before the switch
@@ -38,10 +41,10 @@ dashboard have run on a local node. **Say exactly that, no more.**
 | Time | On screen | Say |
 | --- | --- | --- |
 | 0:00 | Coordinator page, donor pool at the top | "When a typhoon hits, every registered household has its aid locked for it on the XRP Ledger within minutes, payable only to that verified household and returned to its donor if nobody claims it. Three donors have put 150,000 test RLUSD in one vault on the ledger: the state, Osaka Prefecture, an NGO." |
-| 0:15 | "Read the instruments now", hazard Typhoon, press **Read wellbian** | "Two agents read the wind from a weather data provider: the consensus for the city, and the airport station, which for Osaka is Kansai International, on the bay. Today is calm, a few metres a second. Nothing reaches 25, so nothing is attested and nothing is paid. That is the real path." |
-| 0:35 | "Inject a simulated disaster": Typhoon, Konohana 47 m/s, Minato 38, Suminoe 29, scenario "The confirmation source reads almost nothing". Press **Inject disaster** | "So we simulate the readings of a very strong typhoon coming up the bay, with one broken sensor. Everything from here on is on the ledger." |
-| 0:50 | "Oracle agents: latest decision" table | "Each agent signs its reading. A coordinator proposes one fused score per ward. Every agent recomputes it before signing. The broken one refuses and says why. Two signatures out of three are enough, and the ledger itself checks that quorum: the committee account has no master key." |
-| 1:10 | Disasters: "38 escrows created". Donor pool: locked amounts. Zones: tiers 3, 2, 1 | "The attestation unlocks the rules. 38 escrows for 15 households, created in all-or-nothing batches from the vault. Three donors, three sets of conditions, all in one public file: the prefecture pays only in its wards, the NGO only elderly people, children and disabled people, and only from tier 2." |
+| 0:15 | "Typhoon watch" section. Press **Read both sources now** (skip if offline) | "Funds unlock only if two things are true at the same moment. The Japan Meteorological Agency says a typhoon is active and this ward is inside its storm area. And a weather data provider measures that wind in the city right now. Today, for real: no typhoon in the agency's list, a few metres a second in Osaka. Nothing is paid." |
+| 0:30 | Press **Play an approaching typhoon**. Three readings appear, six seconds apart, each with its verdict per ward | "There is no typhoon in December, so we play one, through the same code. First reading: the typhoon is 600 km away, nothing. Second: the bulletin puts Osaka inside the storm area, but the wind is not there yet. Not paid. Third: strong wind, but the only bulletin is five hours old. We want to know if there is a typhoon now, not five hours ago. Not paid." |
+| 0:50 | Fourth reading, about thirty seconds later: "typhoon here now" on the five wards of the bay, "no typhoon" in Tokyo. Then the "Oracle agents: latest decision" table | "Landfall. A fresh bulletin and the wind, together. Only now do the agents sign: one for the bulletin, one for the wind. Each recomputes the proposal before signing. Two signatures out of three, and the ledger itself checks that quorum: the committee account has no master key. Nobody pressed a button to declare the disaster." |
+| 1:20 | Typhoon watch: "64 escrows created". Donor pool: locked amounts. Zones: tier 2 on the five wards | "The attestation unlocks the rules. 64 escrows for 25 households, created in all-or-nothing batches from the vault. Three donors, three sets of conditions, all in one public file: the prefecture pays only in its wards, the NGO only elderly people, children and disabled people, and only from tier 2." |
 | 1:30 | **Survivor**, household #1 (Minato, one disabled person): three grants waiting, countdowns running | "This household sees who gave, how much, and by when. Each escrow can end in only two ways: paid to this wallet, or returned to its donor." |
 | 1:40 | Change one digit of the national id, press verify: "Refused: ID check failed". Restore the id, verify: "Verified. 3 grant(s) released" | "Someone tries with the wrong identity. Refused, the money stays locked. With the right one, the wallet accepts a credential on the ledger, and only then is the secret that opens the escrows released. 1,500 RLUSD, paid in seconds." |
 | 2:05 | **Coordinator**, "Fraud queue": #31 rejected (duplicate identity), #32 to #35 on hold (address stacking) | "Fraud pressure. Household 31 is the same person, registered a second time in Tokyo, the other disaster area: rejected before any escrow existed. Four households at one address in Suminoe: held for a human. They got nothing until someone decides." |
@@ -72,9 +75,17 @@ dashboard have run on a local node. **Say exactly that, no more.**
   that somebody closes it. After `CancelAfter`, `EscrowFinish` is refused for ever and
   `EscrowCancel` is open to anyone; the refund can only go to the donor that created the
   escrow. The keeper is a convenience, not a trusted party.
-- **Is the wind real?** The reading is: press "Read wellbian" and the agents sign what the
-  provider measured. A typhoon paid from real readings has not been seen, because there was
-  none. The five wards of Osaka share one reading, the city's.
+- **Is the typhoon real?** No: there is none in December. The two readings are real ("Read both
+  sources now" asks the agency and the provider), and on a calm day they pay nothing. The
+  typhoon is played through the same parsers. The agency's bulletin for an active typhoon has
+  never been parsed for real: its format is assumed. The five wards of Osaka share one measured
+  wind, the city's.
+- **Why two signals?** Wind alone is a gale, and the fund is for typhoons. A bulletin alone is
+  a typhoon that has not arrived, or has gone. Each agent signs only for its own source, so
+  the ledger's 2 of 3 quorum is the AND.
+- **Other countries?** The official source is one adapter per country, declared in the rules.
+  Japan is built. The Philippines, Taiwan, China, Vietnam and South Korea each need their
+  agency's adapter and their wards; none is built.
 - **What exactly ran on Devnet?** The 13 checks of `scripts/devnet_check.sh`, and one full run
   of `scripts/demo_flow.py` on 7 December (attestation, 38 escrows, credential, release,
   expiry, clean audit), with the scenario of that day. Devnet refuses a vault withdrawal inside
