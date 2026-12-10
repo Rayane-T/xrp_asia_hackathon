@@ -70,23 +70,67 @@ def ledger(monkeypatch):
     return done
 
 
+TEST_WALLET = "rTestWallet11111111111111111111"
+
+
+def _owner():
+    """A connection that may delete what a test wrote. The application's own role may not
+    (it has no DELETE on kyc_sessions or fraud_events), so the clean-up connects as the
+    database owner, like scripts/upgrade_db.py. None when the owner is not available."""
+    import os
+
+    import psycopg
+    owner, password = os.environ.get("POSTGRES_USER"), os.environ.get("POSTGRES_PASSWORD")
+    if owner and password:
+        url = (f"postgresql://{owner}:{password}@{os.environ.get('DB_HOST', '127.0.0.1')}:"
+               f"{os.environ.get('DB_PORT', '5432')}/{os.environ.get('POSTGRES_DB', 'relief')}")
+    else:
+        from app.config import get_settings
+        url = get_settings().database_url
+    try:
+        conn = psycopg.connect(url)
+        allowed = conn.execute("SELECT has_table_privilege('kyc_sessions', 'DELETE') "
+                               "AND has_table_privilege('fraud_events', 'DELETE')").fetchone()[0]
+    except Exception:
+        return None
+    if not allowed:
+        conn.close()
+        return None
+    return conn
+
+
+def _sweep(conn) -> None:
+    """Remove every household these tests ever wrote, with what hangs on it."""
+    mine = "SELECT id FROM households WHERE wallet_address = %s"
+    for table in ("fraud_events", "kyc_sessions"):
+        conn.execute(f"DELETE FROM {table} WHERE household_id IN ({mine})", (TEST_WALLET,))
+    conn.execute("DELETE FROM households WHERE wallet_address = %s", (TEST_WALLET,))
+    conn.commit()
+
+
 @pytest.fixture()
 def household(monkeypatch):
+    """A household of the tests' own. Skipped unless it can be removed afterwards, so a run
+    never leaves a row in the database it used."""
+    owner = _owner()
+    if owner is None:
+        pytest.skip("needs the database owner (POSTGRES_USER and POSTGRES_PASSWORD) to clean up after itself")
     monkeypatch.setenv("REGISTRY_SALT", "test-salt")
     from app import registry
-    with db.connect() as conn:
-        conn.execute("INSERT INTO zones (zone_code, name, prefecture) VALUES ('JP-27-107', 'Minato', 'JP-27') "
-                     "ON CONFLICT DO NOTHING")
-        row = conn.execute(
-            "INSERT INTO households (household_hash, national_id_hash, zone_code, address, members, "
-            "wallet_address) VALUES (%s, %s, 'JP-27-107', 'x', 1, 'rTestWallet11111111111111111111') "
-            "RETURNING id", (hashlib.sha256(str(id(conn)).encode() + __import__("os").urandom(8)).hexdigest(),
-                             registry.salted_hash("nid", "DOC-12345"))).fetchone()
-    yield row["id"]
-    with db.connect() as conn:
-        conn.execute("DELETE FROM fraud_events WHERE household_id = %s", (row["id"],))
-        conn.execute("DELETE FROM kyc_sessions WHERE household_id = %s", (row["id"],))
-        conn.execute("DELETE FROM households WHERE id = %s", (row["id"],))
+    try:
+        _sweep(owner)  # also what an earlier, interrupted run left behind
+        with db.connect() as conn:
+            conn.execute("INSERT INTO zones (zone_code, name, prefecture) VALUES ('JP-27-107', 'Minato', 'JP-27') "
+                         "ON CONFLICT DO NOTHING")
+            row = conn.execute(
+                "INSERT INTO households (household_hash, national_id_hash, zone_code, address, members, "
+                "wallet_address) VALUES (%s, %s, 'JP-27-107', 'x', 1, %s) RETURNING id",
+                (f"test-kyc-{__import__('os').urandom(8).hex()}", registry.salted_hash("nid", "DOC-12345"),
+                 TEST_WALLET)).fetchone()
+        yield row["id"]
+    finally:
+        _sweep(owner)
+        owner.close()
 
 
 @pytest.fixture()
