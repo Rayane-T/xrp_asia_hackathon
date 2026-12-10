@@ -6,6 +6,25 @@
   </div>
 </section>
 <section>
+  <h2>Typhoon watch <span class="tag inform">two signals, same moment</span></h2>
+  <p class="muted">A typhoon is paid only when, in one reading, the official bulletin puts the ward inside the storm area ({{ watch_sources }}) and wellbian measures that wind there now (consensus at most {{ watch_max_age }} min old, held down to the station's record). One signal alone pays nothing, and a source that is too old is not read.
+  {% if watch_every %}The watch reads every {{ watch_every }} seconds.{% else %}The watch is not running by itself: set WATCH_EVERY_SECONDS in .env.{% endif %}</p>
+  {% if demo %}<p>
+    <form method="post" action="/watch/simulate" class="inline"><button type="submit">Play an approaching typhoon</button> <span class="sim">simulation</span></form>
+    {% if watch_live %}<form method="post" action="/watch/check" class="inline"><button type="submit">Read both sources now</button></form>{% endif %}
+  </p>{% endif %}
+  {% for c in watch_checks %}
+  <div class="event">
+    <p><b>{{ c.when }}</b> {% if c.simulated %}<span class="sim">simulated</span>{% endif %} {{ c.label }} <span class="tag {{ 'accept' if c.disaster and 'attested by' in c.outcome else 'inform' }}">{{ c.outcome }}</span>{% if c.disaster %} <b>{{ c.disaster }}</b>{% endif %}</p>
+    {% if c.zones %}<table>
+      <tr><th>Ward</th><th class="num">Bulletin (m/s)</th><th class="num">Measured now (m/s)</th><th>Verdict</th><th>Bulletin</th></tr>
+      {% for zone, z in c.zones.items() %}<tr><td>{{ zone }}</td><td class="num">{{ z.official if z.official is defined else "none" }}</td><td class="num">{{ z.measured if z.measured is defined else "none" }}</td><td><span class="tag {{ 'accept' if z.verdict == 'typhoon here now' else 'inform' }}">{{ z.verdict }}</span></td><td class="muted">{{ z.bulletin or "" }}</td></tr>{% endfor %}
+    </table>{% endif %}
+    {% for n in c.notes %}<p class="muted">{{ n }}</p>{% endfor %}
+  </div>
+  {% else %}<p class="muted">No reading yet.</p>{% endfor %}
+</section>
+<section>
   <h2>Disasters</h2>
   {% for id, status in jobs.items()|reverse %}{% if loop.index <= 2 %}<p class="msg">{{ id }}: {{ status }}</p>{% endif %}{% endfor %}
   {% for d in disasters %}

@@ -36,7 +36,8 @@ ZONE = "JP-27-125"  # Suminoe: enough households, and the prefecture layer pays 
 @pytest.fixture()
 def client(monkeypatch):
     monkeypatch.setenv("DEMO_MODE", "1")
-    monkeypatch.setattr(main.keeper, "run_forever", lambda *a, **k: None)  # the test sweeps by hand
+    monkeypatch.setattr(main.keeper, "run_forever", lambda *a, **k: None)
+    monkeypatch.setattr(main.watch, "run_forever", lambda *a, **k: None)  # the test sweeps by hand
     with TestClient(main.app, follow_redirects=False) as c:
         yield c
 
@@ -170,3 +171,4 @@ def test_a_whole_demo_through_the_dashboard(client):
     # a wallet the scan never flagged cannot be frozen from the page
     assert client.post("/coordinator/fraud/respond",
                        data={"wallet": KeyStore().address("Keeper")}).status_code == 404
+

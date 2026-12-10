@@ -223,7 +223,7 @@ td.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 /* ---------------------------------------------------------------- rules (mirrors rules.yaml) */
 const RULES = {
   hazards: {
-    typhoon: {label:"Typhoon", measure:"maximum sustained wind (m/s)", sources:["Wellbian consensus","Wellbian station","Field reports (LLM)"],
+    typhoon: {label:"Typhoon", measure:"maximum sustained wind (m/s)", sources:["Official bulletin (JMA)","Wellbian live wind","Field reports (LLM)"],
       weights:{primary:.5,confirm:.3,reports:.2}, scale:[[17,10],[25,40],[33,60],[44,80],[54,100]],
       levels:[["29","29 m/s (typhoon)"],["33","33 m/s (strong typhoon)"],["38","38 m/s (strong typhoon)"],["47","47 m/s (very strong typhoon)"],["54","54 m/s (violent typhoon)"]]},
     flood: {label:"Flood", measure:"rain in 24 hours (mm)", sources:["Wellbian","Wellbian","Field reports (LLM)"],

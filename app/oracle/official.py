@@ -1,0 +1,254 @@
+"""The official typhoon bulletin of a country: the first of the two signals that unlock funds.
+
+A typhoon is paid when two things are true at the same moment, each read by its own agent:
+
+    official   the country's meteorological agency says a typhoon is active and the ward is
+               inside its storm area (this module)
+    wind       the instruments measure that wind in the city right now (app/oracle/sources.py)
+
+Neither is enough alone. Wind without a bulletin is a gale, not a typhoon; a bulletin without
+wind is a typhoon that has not arrived, or has passed.
+
+One adapter per country. An adapter turns the agency's own feed into `Bulletin`s, the only
+shape the rest of the system knows; adding a country is one function here and one line under
+`oracle.official` in rules.yaml:
+
+    oracle:
+      official:
+        JP: {source: jma, max_age_minutes: 200}
+
+A zone belongs to the country its code starts with (JP-27-104 is in JP). A zone whose country
+has no adapter gets no official reading: its agent abstains, and nothing is paid from
+instruments alone.
+
+Japan: the Japan Meteorological Agency publishes its typhoon information as JSON for its own
+web page, https://www.jma.go.jp/bosai/typhoon/ , with no key. The list of active cyclones
+(`targetTc.json`) was read on 10 December 2026 and was empty, as it should be in December. The
+detail of an active cyclone (`specifications.json`) could therefore not be read from the live
+feed: `_jma_bulletin` follows the field names of that file as they are known, searches for
+them loosely, and gives no bulletin when it does not find a position, a time and a storm
+radius. A bulletin that cannot be read pays nothing.
+"""
+from __future__ import annotations
+
+import math
+import time
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Tuple
+
+import httpx
+
+TIMEOUT = 10.0
+STORM_WIND = 25.0   # m/s: the wind of the "storm area" of a bulletin (JMA: 25 m/s or more)
+GALE_WIND = 15.0    # m/s: the wind of its "gale area" (JMA: 15 m/s or more)
+JMA_URL = "https://www.jma.go.jp"
+
+
+class OfficialNotReady(RuntimeError):
+    """The agency did not answer, or its answer could not be read."""
+
+
+@dataclass(frozen=True)
+class Bulletin:
+    source: str             # the adapter's name, for example "jma"
+    storm_id: str           # the agency's own identifier
+    name: str
+    issued_at: int          # Unix seconds: the time the analysis is valid for
+    lat: float
+    lon: float
+    max_wind: float         # m/s, maximum sustained wind near the centre
+    storm_radius_km: float  # 25 m/s or more inside; 0 when the cyclone has no storm area
+    gale_radius_km: float   # 15 m/s or more inside; 0 when it has none
+
+    def describe(self, lat: float, lon: float) -> str:
+        """One line for the signed basis: which bulletin, from when, and how far."""
+        issued = datetime.fromtimestamp(self.issued_at, timezone.utc).strftime("%Y-%m-%dT%H:%MZ")
+        return (f"{self.source} {self.storm_id} {self.name}".strip() + f", analysis of {issued}, centre "
+                f"{self.lat:.1f}N {self.lon:.1f}E at {distance_km(self.lat, self.lon, lat, lon):.0f} km, "
+                f"{self.max_wind:g} m/s, storm area {self.storm_radius_km:g} km, gale area {self.gale_radius_km:g} km")
+
+
+def distance_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
+    """Great-circle distance."""
+    p1, p2 = math.radians(lat1), math.radians(lat2)
+    a = math.sin((p2 - p1) / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(math.radians(lon2 - lon1) / 2) ** 2
+    return 2 * 6371.0 * math.asin(math.sqrt(a))
+
+
+def local_wind(bulletin: Bulletin, lat: float, lon: float) -> float:
+    """What the bulletin says about the sustained wind at a place, in m/s. An estimate from the
+    two radii the agency publishes, not a measurement: the maximum at the centre, 25 m/s at the
+    edge of the storm area, 15 m/s at the edge of the gale area, linear in between, and nothing
+    outside. The instruments say what the wind really is; this says whether the place is inside
+    the typhoon."""
+    d = distance_km(bulletin.lat, bulletin.lon, lat, lon)
+    storm, gale = bulletin.storm_radius_km, bulletin.gale_radius_km
+    if storm > 0 and d <= storm:
+        return round(STORM_WIND + (max(bulletin.max_wind, STORM_WIND) - STORM_WIND) * (1 - d / storm), 1)
+    if gale > storm and d <= gale:
+        wind = round(GALE_WIND + (STORM_WIND - GALE_WIND) * (1 - (d - storm) / (gale - storm)), 1)
+        return min(wind, STORM_WIND - 0.1)  # outside the storm area stays under its wind, rounding included
+    return 0.0
+
+
+# ------------------------------------------------------------------ Japan: JMA
+def _get(client: httpx.Client, path: str) -> Any:
+    try:
+        response = client.get(path)
+    except httpx.HTTPError as exc:
+        raise OfficialNotReady(f"the agency did not answer ({type(exc).__name__})") from None
+    if response.status_code != 200:
+        raise OfficialNotReady(f"the agency answered HTTP {response.status_code} on {path}")
+    try:
+        return response.json()
+    except ValueError:
+        raise OfficialNotReady(f"the agency's answer on {path} is not JSON") from None
+
+
+def _number(value: Any) -> Optional[float]:
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)):
+        return float(value)
+    if isinstance(value, str):
+        try:
+            return float(value)
+        except ValueError:
+            return None
+    return None
+
+
+def _time(value: Any) -> Optional[int]:
+    """Unix seconds from an ISO 8601 time with an offset, or from {'UTC': ..., 'JST': ...}."""
+    if isinstance(value, dict):
+        value = value.get("UTC") or value.get("JST")
+    if not isinstance(value, str):
+        return None
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return int(parsed.timestamp()) if parsed.tzinfo else None
+
+
+def _radii_km(area: Any) -> List[float]:
+    """Every radius in kilometres found under a warning area, whatever its nesting (a cyclone
+    that is not round has a wide side and a narrow side)."""
+    found: List[float] = []
+    if isinstance(area, dict):
+        for key, value in area.items():
+            if key == "km":
+                number = _number(value)
+                if number is not None:
+                    found.append(number)
+            else:
+                found.extend(_radii_km(value))
+    elif isinstance(area, list):
+        for item in area:
+            found.extend(_radii_km(item))
+    return found
+
+
+def _jma_bulletin(storm_id: str, parts: Any) -> Optional[Bulletin]:
+    """The analysis (the current state, not a forecast) from one cyclone's specifications. When
+    an area is not round its narrow side is kept: a ward is counted inside only where the
+    agency's area reaches in every direction."""
+    if not isinstance(parts, list):
+        return None
+    name, analysis = "", None
+    for part in parts:
+        if not isinstance(part, dict):
+            continue
+        if isinstance(part.get("name"), dict):
+            name = str(part["name"].get("en") or part["name"].get("jp") or "")
+        label = part.get("part")
+        is_analysis = isinstance(label, dict) and str(label.get("en", "")).lower() == "analysis"
+        if analysis is None and "position" in part and (is_analysis or label is None):
+            analysis = part
+    if analysis is None:
+        return None
+    position = analysis.get("position")
+    degrees = position.get("deg") if isinstance(position, dict) else None
+    lat, lon = (_number(degrees[0]), _number(degrees[1])) if isinstance(degrees, list) and len(degrees) == 2 else (None, None)
+    issued = _time(analysis.get("validtime"))
+    wind = analysis.get("maximumWind")
+    sustained = wind.get("sustained") if isinstance(wind, dict) else None
+    max_wind = _number(sustained.get("m/s")) if isinstance(sustained, dict) else None
+    storm = _radii_km(analysis.get("stormWarning"))
+    gale = _radii_km(analysis.get("galeWarning"))
+    if lat is None or lon is None or issued is None or max_wind is None:
+        return None
+    return Bulletin("jma", storm_id, name, issued, lat, lon, max_wind,
+                    min(storm) if storm else 0.0, min(gale) if gale else 0.0)
+
+
+def jma(client: Optional[httpx.Client] = None) -> List[Bulletin]:
+    """Every active cyclone the Japan Meteorological Agency is tracking, as bulletins."""
+    own = client is None
+    client = client or httpx.Client(base_url=JMA_URL, timeout=TIMEOUT)
+    try:
+        active = _get(client, "/bosai/typhoon/data/targetTc.json")
+        if not isinstance(active, list):
+            raise OfficialNotReady("the agency's list of active cyclones is not a list")
+        out: List[Bulletin] = []
+        for entry in active:
+            storm_id = str(entry.get("tropicalCyclone", "")) if isinstance(entry, dict) else ""
+            if not storm_id.isalnum():
+                continue
+            bulletin = _jma_bulletin(storm_id, _get(client, f"/bosai/typhoon/data/{storm_id}/specifications.json"))
+            if bulletin is None:
+                raise OfficialNotReady(f"the bulletin of {storm_id} could not be read")
+            out.append(bulletin)
+        return out
+    finally:
+        if own:
+            client.close()
+
+
+ADAPTERS: Dict[str, Callable[[Optional[httpx.Client]], List[Bulletin]]] = {"jma": jma}
+
+
+# ------------------------------------------------------------------ what the oracle reads
+def config(rules: Mapping[str, Any]) -> Dict[str, Dict[str, Any]]:
+    """country -> {'source', 'max_age_minutes'} for the countries that have an official source."""
+    declared = rules.get("oracle", {}).get("official", {}) or {}
+    return {str(country): {"source": str(cfg["source"]), "max_age_minutes": int(cfg["max_age_minutes"])}
+            for country, cfg in declared.items() if str(cfg.get("source")) in ADAPTERS}
+
+
+def country_of(zone: str) -> str:
+    return zone.split("-", 1)[0]
+
+
+def read(country: str, rules: Mapping[str, Any], client: Optional[httpx.Client] = None,
+         now: Optional[float] = None) -> Tuple[List[Bulletin], List[str]]:
+    """The bulletins in force for a country now, and what was set aside and why. A bulletin
+    older than the country's `max_age_minutes` is not in force: it describes where the typhoon
+    was, not where it is."""
+    cfg = config(rules).get(country)
+    if cfg is None:
+        raise OfficialNotReady(f"no official source is declared for {country}")
+    limit = cfg["max_age_minutes"] * 60
+    now = time.time() if now is None else now
+    fresh, notes = [], []
+    for bulletin in ADAPTERS[cfg["source"]](client):
+        age = now - bulletin.issued_at
+        if age > limit:
+            notes.append(f"{bulletin.storm_id}: analysis {age / 60:.0f} minutes old, more than the "
+                         f"{cfg['max_age_minutes']} allowed: set aside")
+        elif age < -600:
+            notes.append(f"{bulletin.storm_id}: analysis dated in the future: set aside")
+        else:
+            fresh.append(bulletin)
+    return fresh, notes
+
+
+def strongest(bulletins: Iterable[Bulletin], lat: float, lon: float) -> Tuple[float, Optional[Bulletin]]:
+    """The highest local wind any bulletin gives a place, and the bulletin that gives it."""
+    best: Tuple[float, Optional[Bulletin]] = (0.0, None)
+    for bulletin in bulletins:
+        wind = local_wind(bulletin, lat, lon)
+        if wind > best[0]:
+            best = (wind, bulletin)
+    return best

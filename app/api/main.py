@@ -28,7 +28,7 @@ from app.disburse import engine, keeper, pool
 from app.fraud import posthoc, precheck
 from app.identity import verify
 from app.offline import gateway, mesh, packet, receipt, sealed
-from app.oracle import attest, council, cycle, field, intake, simulate, sources
+from app.oracle import attest, council, cycle, field, intake, official, simulate, sources, watch
 from app.rules import engine as rules_engine
 from app.secrets_store import KeyStore
 
@@ -85,6 +85,7 @@ async def security_headers(request: Request, call_next):
 @app.on_event("startup")
 def start_keeper() -> None:
     threading.Thread(target=keeper.run_forever, daemon=True, name="keeper").start()
+    threading.Thread(target=watch.run_forever, daemon=True, name="watch").start()  # reads only if WATCH_EVERY_SECONDS is set
 
 
 def _demo_only() -> None:
@@ -181,10 +182,15 @@ def coordinator_fragment(request: Request):
             m["summary"] = "verified the proposal and signed the attestation"
         else:
             m["summary"] = c.get("reason", "")
+    rules = rules_engine.load_rules(get_settings().rules_path)
     return templates.TemplateResponse(request, "_coordinator.html", _ctx(
         request, disasters=disasters, zones=zones, states=states, queue=queue,
         positions=_positions(), jobs=dict(_jobs), protocol=protocol, ground_reports=simulate.GROUND_REPORTS,
-        review=rules_engine.load_rules(get_settings().rules_path)["oracle"]["review"],
+        review=rules["oracle"]["review"], watch_every=watch.interval(rules), watch_live=sources.configured(),
+        watch_checks=[dict(c, when=time.strftime("%H:%M:%S", time.localtime(c["at"]))) for c in reversed(watch.checks())][:5],
+        watch_sources=", ".join(f"{c}: {v['source'].upper()}, analysis at most {v['max_age_minutes']} min old"
+                                for c, v in sorted(official.config(rules).items())),
+        watch_max_age=sources.max_age_seconds(rules) // 60,
         posthoc=db.query(
             "SELECT wallet, rule, detail, created_at FROM fraud_events WHERE stage = 'posthoc' "
             "AND rule IN ('fan_in_collector', 'freeze', 'clawback') ORDER BY id DESC LIMIT 8"),
@@ -264,7 +270,7 @@ def _run_live(disaster_id: str, hazard: str, zones: List[str]) -> None:
         out = attest.attest(disaster_id, hazard, readings, rules["hazards"][hazard]["weights"],
                             rules_engine.rules_hash(settings.rules_path), simulated=False, basis=basis)
         if not out["attested"]:
-            _jobs[disaster_id] = f"wellbian read ({basis['primary']['measure'] if 'primary' in basis else hazard}: {measured}); no attestation: {out['reason']}"
+            _jobs[disaster_id] = f"sources read ({measured}); no attestation: {out['reason']}"
             return
         _jobs[disaster_id] = f"attested by {', '.join(out['signers'])}; creating escrows"
         summary = engine.run_from_attestation(out["hash"])
@@ -293,6 +299,44 @@ async def live_disaster(request: Request):
     disaster_id = f"{rules['hazards'][hazard]['prefix']}-LIVE-{int(time.time())}"
     _jobs[disaster_id] = "reading wellbian"
     threading.Thread(target=_run_live, args=(disaster_id, hazard, zones), daemon=True).start()
+    return RedirectResponse("/coordinator", status_code=303)
+
+
+_watch_busy = threading.Lock()
+
+
+def _watch_job(simulated: bool) -> None:
+    """One reading of the typhoon watch asked from the dashboard, or the played typhoon."""
+    if not _watch_busy.acquire(blocking=False):
+        return  # a reading is already running: a second one would only repeat it
+    try:
+        rules = rules_engine.load_rules(get_settings().rules_path)
+        if simulated:
+            watch.play(rules)
+        else:
+            watch.tick(rules)
+    except Exception:
+        log.exception("typhoon watch failed")
+    finally:
+        _watch_busy.release()
+
+
+@app.post("/watch/check")
+def watch_check():
+    """Read the two signals now, for real: the agency's bulletin and wellbian's wind. With no
+    typhoon nothing is attested, and the reading says so."""
+    _demo_only()  # the dashboard has no login: its actions exist only in a demo
+    if not sources.configured():
+        raise HTTPException(status_code=409, detail="the provider is not configured")
+    threading.Thread(target=_watch_job, args=(False,), daemon=True).start()
+    return RedirectResponse("/coordinator", status_code=303)
+
+
+@app.post("/watch/simulate")
+def watch_simulate():
+    """Play an approaching typhoon through the watch: four readings, the real path at landfall."""
+    _demo_only()
+    threading.Thread(target=_watch_job, args=(True,), daemon=True).start()
     return RedirectResponse("/coordinator", status_code=303)
 
 

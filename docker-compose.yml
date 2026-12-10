@@ -48,6 +48,7 @@ services:
       FIELD_MODEL: ${FIELD_MODEL:-}
       WELLBIAN_API_URL: ${WELLBIAN_API_URL:-}
       WELLBIAN_API_KEY: ${WELLBIAN_API_KEY:-}
+      WATCH_EVERY_SECONDS: ${WATCH_EVERY_SECONDS:-}
     volumes:
       # Same encrypted keystore as the host-side scripts, so both see the same accounts.
       - ./.secrets:/srv/.secrets

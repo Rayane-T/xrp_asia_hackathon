@@ -6,8 +6,10 @@ hazards:                        # one entry per hazard; adding a hazard is a cha
     label: Typhoon
     prefix: TY
     measure: maximum sustained wind (m/s)
-    sources: {primary: wellbian_consensus, confirm: wellbian_station, reports: field_reports}
+    sources: {primary: official_bulletin, confirm: wellbian_live_wind, reports: field_reports}
     instrument: wind             # what app/oracle/sources.py reads from wellbian for this hazard
+    official: true               # two signals at the same moment: the country's typhoon bulletin (primary)
+                                 # and the wind measured now (confirm). See app/oracle/official.py
     weights: {primary: 0.5, confirm: 0.3, reports: 0.2}
     scale: [[17, 10], [25, 40], [33, 60], [44, 80], [54, 100]]   # measure -> sub-score, linear in between
     levels:                     # what the simulation offers: one wind inside each class of the Japanese scale
@@ -43,14 +45,21 @@ hazards:                        # one entry per hazard; adding a hazard is a cha
       - {key: "37", label: "WBGT 37", value: 37}
 
 oracle:
+  official:                     # the meteorological agency of each country: one adapter per source, see
+    JP: {source: jma, max_age_minutes: 200}         # app/oracle/official.py. JMA issues an analysis every 3 hours,
+                                                    # hourly near land: one older than this is where the typhoon was
+  watch:                        # the automatic watch, see app/oracle/watch.py. It runs when WATCH_EVERY_SECONDS is set
+    hazard: typhoon
+    min_seconds: 60             # never faster than this: wellbian's free tier allows 120 calls an hour
   instruments:                  # wellbian serves cities, each tied to one airport station. A zone is read
-    zones:                      # only if it is listed here; the others abstain. See app/oracle/sources.py
-      JP-27-104: {city: osaka, station: RJBB}       # the five wards on Osaka Bay are read as Osaka,
-      JP-27-107: {city: osaka, station: RJBB}       # whose station is Kansai International, on the bay itself
-      JP-27-108: {city: osaka, station: RJBB}
-      JP-27-113: {city: osaka, station: RJBB}
-      JP-27-125: {city: osaka, station: RJBB}
-      JP-13-108: {city: tokyo, station: RJTT}       # Koto, on Tokyo Bay: Tokyo, station Haneda
+    max_age_minutes: 45         # only if it is listed here; a consensus older than this is not "now" and is not read
+    zones:                      # at: latitude and longitude of the ward office, to place the ward in a bulletin
+      JP-27-104: {city: osaka, station: RJBB, at: [34.683, 135.452]}   # the five wards on Osaka Bay are read as Osaka,
+      JP-27-107: {city: osaka, station: RJBB, at: [34.656, 135.461]}   # whose station is Kansai International, on the bay
+      JP-27-108: {city: osaka, station: RJBB, at: [34.650, 135.472]}
+      JP-27-113: {city: osaka, station: RJBB, at: [34.711, 135.456]}
+      JP-27-125: {city: osaka, station: RJBB, at: [34.610, 135.483]}
+      JP-13-108: {city: tokyo, station: RJTT, at: [35.673, 139.817]}   # Koto, on Tokyo Bay: Tokyo, station Haneda
   # A disaster is attested, then reviewed. In the first hours only the instruments speak and the
   # hazard's own weights apply. As ground reports arrive, each review uses these weights: what
   # people see on the ground now counts most. A review can add aid, never take back what was granted.

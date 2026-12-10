@@ -1,14 +1,48 @@
-"""The wellbian client, against answers shaped like the ones its API served on 10 December 2026."""
+"""The wellbian client, against answers shaped like the ones its API served on 10 December 2026,
+and the two signals of a typhoon: the official bulletin and the wind measured now."""
 import httpx
 import pytest
 
-from app.oracle import intake, sources
+from datetime import datetime, timezone
+
+from app.oracle import intake, official, sources
 from app.rules import engine as rules_engine
 import os
 
 RULES = rules_engine.load_rules(os.environ["RULES_PATH"])
 ZONE = "JP-13-108"
 NOT_COVERED = "JP-23-111"   # a ward of Nagoya: in the provider's catalogue, not in the rules
+BAY = ["JP-27-104", "JP-27-107", "JP-27-108", "JP-27-113", "JP-27-125"]
+NOW = datetime(2026, 12, 10, 1, 11, 2, tzinfo=timezone.utc).timestamp()   # ten minutes after the consensus below
+
+
+def agency(lat=34.2, lon=135.2, minutes_old=20, max_wind=45, storm_km=150, gale_km=400, active=True, status=200,
+           calls=None):
+    """Answers in the shape app/oracle/official.py expects of the JMA. That shape is assumed:
+    no cyclone was active on 10 December 2026, so no real specifications file could be read."""
+    issued = datetime.fromtimestamp(NOW - minutes_old * 60, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        if calls is not None:
+            calls.append(request.url.path)
+        if status != 200:
+            return httpx.Response(status, text="no")
+        if request.url.path == "/bosai/typhoon/data/targetTc.json":
+            return httpx.Response(200, json=[{"tropicalCyclone": "TC2621"}] if active else [])
+        if request.url.path == "/bosai/typhoon/data/TC2621/specifications.json":
+            return httpx.Response(200, json=[
+                {"name": {"jp": "台風第21号", "en": "TEST"}},
+                {"part": {"jp": "実況", "en": "Analysis"}, "validtime": {"JST": "ignored", "UTC": issued},
+                 "position": {"deg": [lat, lon]}, "maximumWind": {"sustained": {"kt": "85", "m/s": str(max_wind)}},
+                 "stormWarning": [{"range": {"km": str(storm_km), "nm": "80"}}],
+                 "galeWarning": [{"area": "SE", "range": {"km": str(gale_km + 150)}}, {"area": "NW", "range": {"km": str(gale_km)}}]},
+                {"part": {"en": "Forecast 12h"}, "position": {"deg": [36.0, 137.0]}}])
+        return httpx.Response(404, text="unknown")
+    return httpx.Client(base_url="https://jma.test", transport=httpx.MockTransport(answer))
+
+
+def read(hazard, zones, wellbian, bulletin=None, now=NOW):
+    return sources.evidence(hazard, zones, RULES, wellbian, bulletin if bulletin is not None else agency(active=False), now)
 
 
 def provider(wind=4.2, temp=8.1, humi=82, wind_max=8.7, tmax=15, humidity_mean=89.6, calls=None, status=200,
@@ -62,50 +96,32 @@ def test_wellbian_is_the_only_provider_and_is_silent_until_configured(monkeypatc
 def test_it_reads_only_the_hazards_and_zones_the_rules_declare():
     assert sources.measure_of("typhoon", RULES) == "wind" and sources.measure_of("heatwave", RULES) == "wbgt"
     assert sources.measure_of("flood", RULES) == "" and sources.measure_of("meteor", RULES) == ""
+    assert sources.needs_official("typhoon", RULES) and not sources.needs_official("heatwave", RULES)
     osaka = {"city": "osaka", "station": "RJBB"}
-    assert sources.coverage(RULES) == {ZONE: {"city": "tokyo", "station": "RJTT"}, "JP-27-104": osaka,
-                                       "JP-27-107": osaka, "JP-27-108": osaka, "JP-27-113": osaka, "JP-27-125": osaka}
+    assert sources.coverage(RULES) == {ZONE: {"city": "tokyo", "station": "RJTT"}, **{z: osaka for z in BAY}}
+    assert all(sources.position(z, RULES) for z in BAY + [ZONE]) and sources.position(NOT_COVERED, RULES) is None
     with pytest.raises(sources.SourceNotReady, match="no measure"):
         sources.instrument_readings("flood", [ZONE], RULES, provider())
     with pytest.raises(sources.SourceNotReady, match="covers none"):
         sources.instrument_readings("typhoon", [NOT_COVERED], RULES, provider())
 
 
-def test_wards_that_share_a_city_are_read_with_one_call_per_city_and_per_station():
-    calls = []
-    bay = ["JP-27-104", "JP-27-107", "JP-27-108", "JP-27-113", "JP-27-125"]
-    readings, basis = sources.instrument_evidence("typhoon", bay + [ZONE], RULES, provider(wind=38, wind_max=47, calls=calls))
-    assert set(readings["primary"]) == set(readings["confirm"]) == set(bay + [ZONE])
-    assert len({readings["primary"][z] for z in bay}) == 1 and readings["confirm"]["JP-27-125"] == 86.0
-    assert basis["primary"]["runs"]["JP-27-125"].startswith("osaka ") and basis["confirm"]["records"][ZONE].startswith("RJTT ")
-    assert sorted(path for path, _, _ in calls) == sorted(
-        ["/api/v1/index"] * 2 + [f"/api/v1/station/{s}{d}" for s in ("RJBB", "RJTT") for d in ("", "/2026-12-10")])
-
-
-def test_calm_weather_scores_zero_for_both_roles():
-    readings, basis = sources.instrument_evidence("typhoon", [ZONE, NOT_COVERED], RULES, provider())
-    assert readings == {"primary": {ZONE: 0.0}, "confirm": {ZONE: 0.0}}  # the zone not covered is left out
-    assert basis["primary"]["values"] == {ZONE: 4.2} and basis["confirm"]["values"] == {ZONE: 8.7}
+# ---------------------------------------------------------------- wellbian's two products (heatwave)
+def test_heat_is_read_as_a_wbgt_estimate_from_two_different_products():
+    assert sources.wbgt(30, 60) == pytest.approx(30.95, abs=0.1)  # 0.567 x 30 + 0.393 x 25.5 hPa + 3.94
+    out = read("heatwave", [ZONE, NOT_COVERED], provider(temp=30, humi=60, tmax=31, humidity_mean=60))
+    readings, basis = out["readings"], out["basis"]
+    assert set(readings["primary"]) == set(readings["confirm"]) == {ZONE}  # the zone not covered is left out
+    assert basis["primary"]["values"][ZONE] == sources.wbgt(30, 60)
+    assert 40 < readings["primary"][ZONE] < readings["confirm"][ZONE] < 80
     assert basis["primary"]["runs"][ZONE] == "tokyo run_RUVSx4Esfu 2026-12-10T01:01:02.360Z"
     assert basis["confirm"]["records"][ZONE] == "RJTT 2026-12-10 08850459a5a5aa84"
 
 
-def test_a_typhoon_is_scored_on_the_scale_of_the_rules_from_two_different_products():
-    readings = sources.instrument_readings("typhoon", [ZONE], RULES, provider(wind=33, wind_max=44))
-    assert readings == {"primary": {ZONE: 60.0}, "confirm": {ZONE: 80.0}}
-
-
-def test_heat_is_read_as_a_wbgt_estimate_from_temperature_and_humidity():
-    assert sources.wbgt(30, 60) == pytest.approx(30.95, abs=0.1)  # 0.567 x 30 + 0.393 x 25.5 hPa + 3.94
-    readings, basis = sources.instrument_evidence("heatwave", [ZONE], RULES,
-                                                  provider(temp=30, humi=60, tmax=31, humidity_mean=60))
-    assert basis["primary"]["values"][ZONE] == sources.wbgt(30, 60)
-    assert 40 < readings["primary"][ZONE] < readings["confirm"][ZONE] < 80
-
-
 def test_a_value_the_provider_does_not_give_is_an_abstention_not_a_zero():
-    readings, basis = sources.instrument_evidence("typhoon", [ZONE], RULES, provider(wind_max=None))
-    assert readings == {"primary": {ZONE: 0.0}} and set(basis) == {"primary"}
+    out = read("heatwave", [ZONE], provider(tmax=None))
+    assert set(out["readings"]) == set(out["basis"]) == {"primary"}
+    assert out["notes"] == ["station RJTT has no record for today"]
 
 
 @pytest.mark.parametrize("key,path,header", [
@@ -116,10 +132,10 @@ def test_a_value_the_provider_does_not_give_is_an_abstention_not_a_zero():
 def test_the_credential_prefix_picks_the_consensus_endpoint(monkeypatch, key, path, header):
     monkeypatch.setenv("WELLBIAN_API_KEY", key)
     calls = []
-    readings, basis = sources.instrument_evidence("typhoon", [ZONE], RULES, provider(wind=33, calls=calls))
-    assert readings["primary"] == {ZONE: 60.0} and basis["primary"]["values"] == {ZONE: 33}
+    out = read("heatwave", [ZONE], provider(temp=30, humi=60, calls=calls))
+    assert out["basis"]["primary"]["values"] == {ZONE: sources.wbgt(30, 60)}
     if path != "/api/v1/agent/oracle":  # the metered answer names no run
-        assert basis["primary"]["runs"][ZONE] == "tokyo run_RUVSx4Esfu 2026-12-10T01:01:02.360Z"
+        assert out["basis"]["primary"]["runs"][ZONE] == "tokyo run_RUVSx4Esfu 2026-12-10T01:01:02.360Z"
     first_path, params, headers = calls[0]
     assert first_path == path and params == {"city": "tokyo"}
     if header:
@@ -148,5 +164,92 @@ def test_a_review_weighs_reports_against_the_highest_the_instruments_measured():
 
 def test_a_consensus_the_provider_does_not_call_verified_is_not_read(monkeypatch):
     monkeypatch.setenv("WELLBIAN_API_KEY", "wdm_sub_abc")
-    readings = sources.instrument_readings("typhoon", [ZONE], RULES, provider(wind=44, wind_max=44, verdict="mismatch"))
-    assert readings == {"confirm": {ZONE: 80.0}}  # one role alone never produces a score
+    out = read("heatwave", [ZONE], provider(temp=34, humi=70, tmax=34, humidity_mean=70, verdict="mismatch"))
+    assert set(out["readings"]) == {"confirm"}  # one role alone never produces a score
+    assert out["notes"] == ["wellbian has no verified consensus for tokyo"]
+
+
+def test_a_consensus_that_is_too_old_is_not_read():
+    out = read("heatwave", [ZONE], provider(temp=34, humi=70, tmax=34, humidity_mean=70), now=NOW + 3600)
+    assert set(out["readings"]) == {"confirm"} and "70 minutes old" in out["notes"][0]
+
+
+# ---------------------------------------------------------------- the two signals of a typhoon
+def test_the_bulletin_gives_a_ward_the_wind_of_the_area_it_is_in():
+    b = official.Bulletin("jma", "TC2621", "TEST", int(NOW), 34.0, 135.0, 45.0, 150.0, 400.0)
+    at = lambda km: (34.0 + km / 111.195, 135.0)          # a point this far north of the centre
+    assert official.distance_km(34.0, 135.0, *at(100)) == pytest.approx(100, abs=0.5)
+    assert official.local_wind(b, *at(0)) == 45.0 and official.local_wind(b, *at(75)) == pytest.approx(35.0, abs=0.1)
+    assert official.local_wind(b, *at(149)) >= 25.0 > official.local_wind(b, *at(151)) > 15.0   # edge of the storm area
+    assert official.local_wind(b, *at(399)) >= 15.0 and official.local_wind(b, *at(401)) == 0.0  # edge of the gale area
+    assert RULES["hazards"]["typhoon"]["scale"][1] == [25, 40]  # the storm area's 25 m/s is the trigger, by the rules
+
+
+def test_the_agency_is_read_through_its_adapter_and_an_unreadable_bulletin_is_refused():
+    calls = []
+    [b] = official.jma(agency(calls=calls))
+    assert (b.source, b.storm_id, b.name, b.lat, b.lon, b.max_wind) == ("jma", "TC2621", "TEST", 34.2, 135.2, 45.0)
+    assert b.storm_radius_km == 150 and b.gale_radius_km == 400 and b.issued_at == int(NOW - 1200)  # the narrow side
+    assert calls == ["/bosai/typhoon/data/targetTc.json", "/bosai/typhoon/data/TC2621/specifications.json"]
+    assert official.jma(agency(active=False)) == []
+    with pytest.raises(official.OfficialNotReady, match="HTTP 503"):
+        official.jma(agency(status=503))
+    broken = httpx.Client(base_url="https://jma.test", transport=httpx.MockTransport(lambda r: httpx.Response(
+        200, json=[{"tropicalCyclone": "TC2621"}] if r.url.path.endswith("targetTc.json") else [{"part": {"en": "Analysis"}}])))
+    with pytest.raises(official.OfficialNotReady, match="could not be read"):
+        official.jma(broken)
+    assert official.config(RULES) == {"JP": {"source": "jma", "max_age_minutes": 200}} and official.country_of(ZONE) == "JP"
+    with pytest.raises(official.OfficialNotReady, match="no official source"):
+        official.read("PH", RULES, agency(), NOW)
+
+
+def test_a_typhoon_on_the_bay_with_the_wind_measured_there_reads_on_both_signals():
+    calls, asked = [], []
+    out = read("typhoon", BAY + [ZONE], provider(wind=38, wind_max=47, calls=calls), agency(calls=asked))
+    readings, basis = out["readings"], out["basis"]
+    assert set(readings["primary"]) == set(readings["confirm"]) == set(BAY + [ZONE])
+    assert all(readings["primary"][z] >= 40 and readings["confirm"][z] == 69.1 for z in BAY)  # 38 m/s, the lower of 38 and 47
+    assert readings["primary"][ZONE] < 40   # Tokyo is outside the storm area: no payment there, whatever the wind
+    assert basis["confirm"]["consensus"]["JP-27-125"] == 38 and basis["confirm"]["station"]["JP-27-125"] == 47
+    assert basis["confirm"]["runs"]["JP-27-125"].startswith("osaka ") and basis["confirm"]["records"][ZONE].startswith("RJTT ")
+    assert "jma TC2621 TEST, analysis of 2026-12-10T00:51Z" in basis["primary"]["bulletins"]["JP-27-104"]
+    assert basis["primary"]["sources"] == {"JP": "jma"} and basis["primary"]["read_at"] == "2026-12-10T01:11:02Z"
+    assert out["notes"] == [] and out["detail"]["JP-27-104"]["measured"] == 38
+    # one call per city and per station, and one reading of the agency, however many wards
+    assert sorted(path for path, _, _ in calls) == sorted(
+        ["/api/v1/index"] * 2 + [f"/api/v1/station/{s}{d}" for s in ("RJBB", "RJTT") for d in ("", "/2026-12-10")])
+    assert len(asked) == 2
+
+
+def test_no_active_typhoon_reads_as_zero_and_calm_wind_reads_as_zero():
+    out = read("typhoon", [ZONE], provider())
+    assert out["readings"] == {"primary": {ZONE: 0.0}, "confirm": {ZONE: 0.0}}
+    assert out["basis"]["primary"]["bulletins"] == {ZONE: "no active typhoon"}
+    assert out["basis"]["confirm"]["values"] == {ZONE: 4.2}
+
+
+def test_wind_without_a_bulletin_and_a_bulletin_without_wind_are_each_one_signal_only():
+    gale = read("typhoon", BAY, provider(wind=38, wind_max=47))["readings"]
+    assert all(v == 0.0 for v in gale["primary"].values()) and all(v > 40 for v in gale["confirm"].values())
+    early = read("typhoon", BAY, provider(wind=9, wind_max=12), agency())["readings"]
+    assert all(v >= 40 for v in early["primary"].values()) and all(v == 0.0 for v in early["confirm"].values())
+
+
+def test_the_wind_measured_now_is_held_down_to_what_the_station_recorded():
+    out = read("typhoon", BAY, provider(wind=40, wind_max=20), agency())
+    assert out["basis"]["confirm"]["values"]["JP-27-104"] == 20 and out["readings"]["confirm"]["JP-27-104"] < 40
+
+
+def test_a_stale_bulletin_a_silent_agency_and_a_stale_consensus_are_abstentions():
+    old = read("typhoon", BAY, provider(wind=38, wind_max=47), agency(minutes_old=300))
+    assert set(old["readings"]) == {"confirm"} and "300 minutes old" in old["notes"][0]
+    down = read("typhoon", BAY, provider(wind=38, wind_max=47), agency(status=503))
+    assert set(down["readings"]) == {"confirm"} and down["notes"] == ["official source for JP: the agency answered HTTP 503 on /bosai/typhoon/data/targetTc.json"]
+    late = read("typhoon", BAY, provider(wind=38, wind_max=47), agency(minutes_old=80), now=NOW + 3600)
+    assert set(late["readings"]) == {"primary"} and "70 minutes old" in late["notes"][0]
+
+
+def test_a_consensus_with_no_time_cannot_stand_for_now(monkeypatch):
+    monkeypatch.setenv("WELLBIAN_API_KEY", "wdm_key_abc")   # the metered answer of the mock carries no asOf
+    out = read("typhoon", BAY, provider(wind=38, wind_max=47), agency())
+    assert set(out["readings"]) == {"primary"} and "carries no time" in out["notes"][0]

@@ -1,45 +1,58 @@
-"""Instrument data: the one place where an outside data provider plugs in.
+"""Outside data: the one place where an instrument provider and an official source plug in.
 
-The only provider is wellbian (Wellbian Labs, "Weather Data Market", https://weathermarket.io/docs).
+The instrument provider is wellbian (Wellbian Labs, "Weather Data Market", https://weathermarket.io/docs).
 It serves weather for a catalogue of cities, each tied to one airport station. Its cities are
 not the registry's zones, so only what rules.yaml declares can be read:
 
     hazards.<hazard>.instrument     which measure answers this hazard: wind (typhoon) or wbgt
                                     (heatwave). A hazard without it (flood) cannot be read.
-    oracle.instruments.zones        zone -> {city, station}: the catalogue city and the ICAO
-                                    station that stand for a zone. A zone left out is not read.
-                                    Several zones can share a city: the wards on Osaka Bay are
-                                    all read as Osaka, station RJBB (Kansai International).
+    hazards.<hazard>.official       true: the hazard also needs the country's official bulletin
+    oracle.instruments.zones        zone -> {city, station, at}: the catalogue city and the ICAO
+                                    station that stand for a zone, and where the zone is. A zone
+                                    left out is not read. Several zones can share a city: the
+                                    wards on Osaka Bay are all read as Osaka, station RJBB.
+    oracle.instruments.max_age_minutes   a consensus older than this is not read
 
-The two instrument roles read two different products of the provider:
+wellbian has two products: the consensus of its feeds for the city, right now (/api/v1/index
+free, /api/v1/sub/live with a subscription token, /api/v1/agent/oracle with a metered key), and
+the airport station's own record of the current local day (/api/v1/station/{icao}/{date}).
+They are not independent: the station is one of the feeds behind the consensus.
 
-    primary   the consensus of the provider's feeds for the city, right now
-              (/api/v1/index free, /api/v1/sub/live with a subscription token,
-              /api/v1/agent/oracle with a metered key)
-    confirm   the airport station's own record of the current local day
-              (/api/v1/station/{icao}/{date}): extremes over its METAR observations
+A typhoon (official: true) is paid on two signals that must be true at the same moment, each
+read by its own agent:
 
-They are not independent: the station's observations are one of the feeds behind the consensus.
-The confirm role checks the consensus against the raw measurement of one named instrument.
+    primary   the official bulletin of the country's agency (app/oracle/official.py): the wind it
+              gives the ward, from the position and the radii of its latest analysis. No active
+              typhoon, or a ward outside its area, reads as 0. A bulletin that is too old, or an
+              agency that does not answer, is an abstention.
+    confirm   the wind wellbian measures now: the consensus, held down to what the station itself
+              recorded today (the lower of the two). A consensus with no time or an old one, or a
+              station with no record, is an abstention.
+
+An agent signs only where its own source reaches the trigger (app/oracle/agents.py), so the two
+agents together are an AND: a bulletin without wind pays nothing, and wind without a bulletin
+pays nothing. A heatwave has no bulletin: its two roles are the two wellbian products.
 
 What the rest of the system expects from this module:
 
     {"primary": {zone: sub-score}, "confirm": {zone: sub-score}}
 
-with sub-scores from 0 to 100 on the scales of rules.yaml. A zone the provider has nothing for
-is left out (an abstention), never given a zero. That mapping is what attest.attest() takes as
+with sub-scores from 0 to 100 on the scales of rules.yaml. A zone a source has nothing for is
+left out (an abstention), never given a zero. That mapping is what attest.attest() takes as
 `readings`; the third role, "reports", comes from the field agents.
 """
 from __future__ import annotations
 
 import math
 import os
+import time
+from datetime import datetime
 from typing import Any, Dict, Iterable, Mapping, Optional, Tuple
 
 import httpx
 
 from app import config  # noqa: F401  (reads .env, so the settings below are there outside the web app too)
-from app.oracle import fusion
+from app.oracle import fusion, official
 
 PROVIDER = "wellbian"
 ATTRIBUTION = ("Powered by Weather Data Market", "https://weathermarket.io")  # the licence asks for this credit
@@ -159,11 +172,52 @@ def _station_value(record: Mapping[str, Any], measure: str) -> Optional[float]:
     return None if temperature is None or humidity is None else wbgt(temperature, humidity)
 
 
-def instrument_evidence(hazard: str, zones: Iterable[str], rules: Mapping[str, Any],
-                        client: Optional[httpx.Client] = None) -> Tuple[Readings, Dict[str, Dict[str, Any]]]:
-    """Read wellbian now for these zones. Returns (readings, basis): the sub-scores of the two
-    instrument roles, and for each role what its reading was made from, to be signed with it."""
-    if not configured():
+def needs_official(hazard: str, rules: Mapping[str, Any]) -> bool:
+    """True for a hazard that is paid only with the country's official bulletin (the typhoon)."""
+    return bool(rules["hazards"].get(hazard, {}).get("official"))
+
+
+def position(zone: str, rules: Mapping[str, Any]) -> Optional[Tuple[float, float]]:
+    """Latitude and longitude of a zone, when rules.yaml gives them."""
+    at = ((rules.get("oracle", {}).get("instruments", {}).get("zones", {}) or {}).get(zone) or {}).get("at")
+    if isinstance(at, (list, tuple)) and len(at) == 2 and all(_number(v) is not None for v in at):
+        return float(at[0]), float(at[1])
+    return None
+
+
+def max_age_seconds(rules: Mapping[str, Any]) -> int:
+    return int(rules.get("oracle", {}).get("instruments", {}).get("max_age_minutes", 45)) * 60
+
+
+def _as_of(body: Mapping[str, Any]) -> Optional[int]:
+    """When a consensus answer was computed, in Unix seconds, or None when it does not say."""
+    value = body.get("asOf")
+    if not isinstance(value, str):
+        return None
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return int(parsed.timestamp()) if parsed.tzinfo else None
+
+
+def _stamp(seconds: float) -> str:
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(seconds))
+
+
+def evidence(hazard: str, zones: Iterable[str], rules: Mapping[str, Any],
+             client: Optional[httpx.Client] = None, official_client: Optional[httpx.Client] = None,
+             now: Optional[float] = None) -> Dict[str, Any]:
+    """Read the outside sources now for these zones.
+
+    Returns {'readings', 'basis', 'notes', 'detail', 'at'}: the sub-scores of the two roles, for
+    each role what its reading was made from (signed with it), what was set aside and why, the
+    raw figures per zone for a person to read, and the time of the reading.
+
+    client, official_client: transports for wellbian and for the agency, given by the tests and
+    by the simulated typhoon of the watch. Without them the configured services are called.
+    """
+    if client is None and not configured():
         raise SourceNotReady("wellbian is not configured: set WELLBIAN_API_URL in .env")
     measure = measure_of(hazard, rules)
     if not measure:
@@ -173,45 +227,126 @@ def instrument_evidence(hazard: str, zones: Iterable[str], rules: Mapping[str, A
     covered = [z for z in asked if z in places]
     if not covered:
         raise SourceNotReady("wellbian covers none of these zones")
+    now = time.time() if now is None else float(now)
+    two_signals = needs_official(hazard, rules)
+    limit = max_age_seconds(rules)
     path, headers = _consensus_call()
     own = client is None
     client = client or httpx.Client(base_url=os.environ["WELLBIAN_API_URL"].rstrip("/"), timeout=TIMEOUT)
-    readings: Readings = {"primary": {}, "confirm": {}}
-    basis: Dict[str, Dict[str, Any]] = {
-        "primary": {"provider": PROVIDER, "product": "consensus", "measure": measure, "values": {}, "runs": {}},
-        "confirm": {"provider": PROVIDER, "product": "station record", "measure": measure, "values": {}, "records": {}}}
+    notes: list = []
+    detail: Dict[str, Dict[str, Any]] = {zone: {} for zone in covered}
     consensus_of: Dict[str, Dict[str, Any]] = {}             # one call per city and per station,
     record_of: Dict[str, Tuple[str, Dict[str, Any]]] = {}    # however many zones they stand for
+    said: set = set()
+
+    def note(text: str) -> None:
+        if text not in said:
+            said.add(text)
+            notes.append(text)
+
+    measured: Dict[str, Dict[str, Any]] = {}  # zone -> consensus value and run, station value and record
     try:
         for zone in covered:
             city, station = places[zone]["city"], places[zone]["station"]
             if city not in consensus_of:
                 consensus_of[city] = _get(client, path, {"city": city}, headers)
             consensus = consensus_of[city]
+            here: Dict[str, Any] = {}
             value = _consensus_value(consensus, city, measure)
-            if value is not None:
-                readings["primary"][zone] = fusion.measure_subscore(hazard, value, rules)
-                basis["primary"]["values"][zone] = value
-                basis["primary"]["runs"][zone] = _consensus_run(consensus, city)
+            taken = _as_of(consensus)
+            if value is None:
+                note(f"wellbian has no verified consensus for {city}")
+            elif taken is not None and now - taken > limit:
+                note(f"wellbian's consensus for {city} is {(now - taken) / 60:.0f} minutes old, more than the "
+                     f"{limit // 60} allowed: not read")
+            elif taken is None and two_signals:
+                note(f"wellbian's consensus for {city} carries no time: it cannot be shown to be current, not read")
+            else:
+                here["consensus"], here["run"] = value, _consensus_run(consensus, city)
             if station not in record_of:
                 today = _get(client, f"/api/v1/station/{station}").get("stationToday")
                 record_of[station] = ((today, _get(client, f"/api/v1/station/{station}/{today}"))
                                       if isinstance(today, str) and today else ("", {}))
             today, record = record_of[station]
-            if today:
-                value = _station_value(record, measure)
-                if value is not None:
-                    readings["confirm"][zone] = fusion.measure_subscore(hazard, value, rules)
-                    basis["confirm"]["values"][zone] = value
-                    basis["confirm"]["records"][zone] = f"{station} {today} {record.get('revision', '')}".strip()
+            value = _station_value(record, measure) if today else None
+            if value is None:
+                note(f"station {station} has no record for today")
+            else:
+                here["station"], here["record"] = value, f"{station} {today} {record.get('revision', '')}".strip()
+            measured[zone] = here
     finally:
         if own:
             client.close()
+
+    readings: Readings = {"primary": {}, "confirm": {}}
+    if not two_signals:
+        basis: Dict[str, Dict[str, Any]] = {
+            "primary": {"provider": PROVIDER, "product": "consensus", "measure": measure, "values": {}, "runs": {}},
+            "confirm": {"provider": PROVIDER, "product": "station record", "measure": measure, "values": {}, "records": {}}}
+        for zone, here in measured.items():
+            if "consensus" in here:
+                readings["primary"][zone] = fusion.measure_subscore(hazard, here["consensus"], rules)
+                basis["primary"]["values"][zone], basis["primary"]["runs"][zone] = here["consensus"], here["run"]
+            if "station" in here:
+                readings["confirm"][zone] = fusion.measure_subscore(hazard, here["station"], rules)
+                basis["confirm"]["values"][zone], basis["confirm"]["records"][zone] = here["station"], here["record"]
+            detail[zone] = {k: here[k] for k in ("consensus", "station") if k in here}
+    else:
+        basis = {
+            "primary": {"provider": "official bulletin", "product": "typhoon analysis", "measure": measure,
+                        "read_at": _stamp(now), "sources": {}, "values": {}, "bulletins": {}},
+            "confirm": {"provider": PROVIDER, "product": "consensus now, held down to the station record",
+                        "measure": measure, "read_at": _stamp(now), "values": {}, "consensus": {}, "station": {},
+                        "runs": {}, "records": {}}}
+        in_force: Dict[str, Optional[list]] = {}  # country -> bulletins, None when the agency could not be read
+        for zone, here in measured.items():
+            if "consensus" in here and "station" in here:
+                wind = min(here["consensus"], here["station"])
+                readings["confirm"][zone] = fusion.measure_subscore(hazard, wind, rules)
+                for key, value in (("values", wind), ("consensus", here["consensus"]), ("station", here["station"]),
+                                   ("runs", here["run"]), ("records", here["record"])):
+                    basis["confirm"][key][zone] = value
+                detail[zone].update(measured=wind, consensus=here["consensus"], station=here["station"])
+            country = official.country_of(zone)
+            if country not in in_force:
+                try:
+                    in_force[country], set_aside = official.read(country, rules, official_client, now)
+                    for text in set_aside:
+                        note(text)
+                    if set_aside and not in_force[country]:
+                        in_force[country] = None  # the only bulletins are too old: where the typhoon is now is not known
+                    else:
+                        basis["primary"]["sources"][country] = official.config(rules)[country]["source"]
+                except official.OfficialNotReady as exc:
+                    in_force[country] = None
+                    note(f"official source for {country}: {exc}")
+            at = position(zone, rules)
+            if in_force[country] is None:
+                continue
+            if at is None:
+                note(f"{zone} has no position in the rules: it cannot be placed in a bulletin")
+                continue
+            wind, bulletin = official.strongest(in_force[country], *at)
+            readings["primary"][zone] = fusion.measure_subscore(hazard, wind, rules)
+            basis["primary"]["values"][zone] = wind
+            basis["primary"]["bulletins"][zone] = bulletin.describe(*at) if bulletin else (
+                "no active typhoon" if not in_force[country] else "outside the gale area of every active typhoon")
+            detail[zone].update(official=wind, bulletin=basis["primary"]["bulletins"][zone])
     readings = {role: values for role, values in readings.items() if values}
-    return readings, {role: basis[role] for role in readings}
+    return {"readings": readings, "basis": {role: basis[role] for role in readings}, "notes": notes,
+            "detail": detail, "at": int(now)}
+
+
+def instrument_evidence(hazard: str, zones: Iterable[str], rules: Mapping[str, Any],
+                        client: Optional[httpx.Client] = None, official_client: Optional[httpx.Client] = None,
+                        now: Optional[float] = None) -> Tuple[Readings, Dict[str, Dict[str, Any]]]:
+    """(readings, basis) of `evidence`: what attest.attest() takes."""
+    out = evidence(hazard, zones, rules, client, official_client, now)
+    return out["readings"], out["basis"]
 
 
 def instrument_readings(hazard: str, zones: Iterable[str], rules: Mapping[str, Any],
-                        client: Optional[httpx.Client] = None) -> Readings:
+                        client: Optional[httpx.Client] = None, official_client: Optional[httpx.Client] = None,
+                        now: Optional[float] = None) -> Readings:
     """Readings of the two instrument roles for these zones."""
-    return instrument_evidence(hazard, zones, rules, client)[0]
+    return instrument_evidence(hazard, zones, rules, client, official_client, now)[0]

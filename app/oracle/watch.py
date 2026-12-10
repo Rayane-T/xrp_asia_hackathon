@@ -1,0 +1,262 @@
+"""The typhoon watch: is there a typhoon now, on these wards?
+
+Nobody presses a button. At a fixed interval the watch reads the two signals of
+app/oracle/sources.py at the same moment:
+
+    official   the latest analysis of the country's agency puts the ward inside the storm area
+    wind       wellbian measures that wind in the city right now
+
+Both must reach the trigger, in the same reading, for a ward to be put to the committee. Each
+reading carries its own time and a source that is too old is not read, so a typhoon that was
+there three hours ago pays nothing: the question is asked about now, each time.
+
+What the watch does with a positive reading is the ordinary path, with nothing simulated: the
+three agents, two signatures enforced by the ledger, then the escrows from the attestation.
+The watch holds no key and decides nothing; it only asks the committee at the right moment.
+A ward already inside a running typhoon is not attested a second time: what follows for it is
+the review cycle (app/oracle/review.py), not a new disaster.
+
+There is no typhoon over Japan in December, so the demo can play one: `STEPS` is an approaching
+typhoon told in four readings. The simulated readings are not numbers injected into the agents:
+they are answers shaped like the ones the agency and wellbian serve, given to the same parsers
+through a local transport, so everything from the parsing on is the real code. A disaster
+attested from them is marked simulated, on the ledger too.
+
+Run it: set WATCH_EVERY_SECONDS in .env (not below `oracle.watch.min_seconds`). Without it the
+watch only runs when asked from the dashboard.
+"""
+from __future__ import annotations
+
+import logging
+import math
+import os
+import threading
+import time
+from collections import deque
+from datetime import datetime, timezone
+from typing import Any, Callable, Deque, Dict, List, Mapping, Optional, Tuple
+
+import httpx
+
+from app import db
+from app.config import get_settings
+from app.oracle import fusion, official, review, sources
+from app.rules import engine as rules_engine
+
+log = logging.getLogger("watch")
+_checks: Deque[Dict[str, Any]] = deque(maxlen=12)  # the last readings, newest last, for the dashboard
+_lock = threading.Lock()                           # one reading at a time: two would attest the same typhoon twice
+
+Attest = Callable[[str, str, Mapping[str, Mapping[str, float]], Mapping[str, Any], bool], Dict[str, Any]]
+
+
+def hazard(rules: Mapping[str, Any]) -> str:
+    return str(rules.get("oracle", {}).get("watch", {}).get("hazard", "typhoon"))
+
+
+def interval(rules: Mapping[str, Any]) -> int:
+    """Seconds between two readings, 0 when the watch is not switched on."""
+    try:
+        asked = int(os.environ.get("WATCH_EVERY_SECONDS", "0") or 0)
+    except ValueError:
+        return 0
+    return max(asked, int(rules.get("oracle", {}).get("watch", {}).get("min_seconds", 60))) if asked > 0 else 0
+
+
+def checks() -> List[Dict[str, Any]]:
+    return list(_checks)
+
+
+def running_zones(hazard_name: str, rules: Mapping[str, Any]) -> Dict[str, str]:
+    """zone -> the disaster of this hazard that already pays it and still accepts reviews."""
+    window = review.seconds(rules["oracle"]["review"]["close_after"], rules)
+    rows = db.query(
+        "SELECT z.zone_code, d.id FROM zone_scores z JOIN disasters d ON d.id = z.disaster_id "
+        "WHERE d.hazard = %s AND z.tier >= 1 AND d.created_at > now() - make_interval(secs => %s) "
+        "ORDER BY d.created_at", (hazard_name, window))
+    return {r["zone_code"]: r["id"] for r in rows}
+
+
+def decide(readings: Mapping[str, Mapping[str, float]], skip: Mapping[str, str] = {}) -> Tuple[List[str], Dict[str, str]]:
+    """Pure. The wards to put to the committee, and for every other ward why not.
+
+    A ward goes only when both signals reach the trigger in this reading. The others are left
+    out of the attestation altogether: an agent refuses a whole attestation when its own source
+    does not support one of the wards it would pay.
+    """
+    go, why = [], {}
+    zones = sorted(set(readings.get("primary", {})) | set(readings.get("confirm", {})))
+    for zone in zones:
+        bulletin, wind = readings.get("primary", {}).get(zone), readings.get("confirm", {}).get(zone)
+        if zone in skip:
+            why[zone] = f"already in {skip[zone]}: followed by its reviews"
+        elif bulletin is None:
+            why[zone] = "no official reading"
+        elif wind is None:
+            why[zone] = "no current wind reading"
+        elif bulletin < fusion.TRIGGER and wind < fusion.TRIGGER:
+            why[zone] = "no typhoon"
+        elif bulletin < fusion.TRIGGER:
+            why[zone] = "wind without a typhoon bulletin: not paid"
+        elif wind < fusion.TRIGGER:
+            why[zone] = "inside the bulletin's storm area, the wind is not there yet: not paid"
+        else:
+            go.append(zone)
+    return go, why
+
+
+def _attest_and_pay(disaster_id: str, hazard_name: str, readings: Mapping[str, Mapping[str, float]],
+                    basis: Mapping[str, Any], simulated: bool) -> Dict[str, Any]:
+    from app.disburse import engine   # the ledger is needed only when there is something to attest
+    from app.oracle import attest
+
+    settings = get_settings()
+    rules = rules_engine.load_rules(settings.rules_path)
+    out = attest.attest(disaster_id, hazard_name, readings, rules["hazards"][hazard_name]["weights"],
+                        rules_engine.rules_hash(settings.rules_path), simulated=simulated, basis=basis)
+    if out["attested"]:
+        out["summary"] = engine.run_from_attestation(out["hash"])
+    return out
+
+
+def tick(rules: Mapping[str, Any], client: Optional[httpx.Client] = None,
+         official_client: Optional[httpx.Client] = None, now: Optional[float] = None, simulated: bool = False,
+         label: str = "", attest: Optional[Attest] = None,
+         running: Optional[Callable[[str, Mapping[str, Any]], Mapping[str, str]]] = None) -> Dict[str, Any]:
+    """One reading of the two signals, and what came of it. Never raises: a watch that stops
+    at the first provider error would miss the typhoon."""
+    now = time.time() if now is None else float(now)
+    name = hazard(rules)
+    check: Dict[str, Any] = {"at": int(now), "simulated": simulated, "label": label, "zones": {}, "notes": [],
+                             "disaster": "", "outcome": ""}
+    with _lock:
+        try:
+            read = sources.evidence(name, sorted(sources.coverage(rules)), rules, client, official_client, now)
+            check["notes"] = read["notes"]
+            skip = dict((running or running_zones)(name, rules))
+            go, why = decide(read["readings"], skip)
+            for zone, figures in sorted(read["detail"].items()):
+                check["zones"][zone] = {**figures, "verdict": "typhoon here now" if zone in go else why.get(zone, "not read")}
+            if not go:
+                check["outcome"] = "nothing to attest"
+            else:
+                readings = {role: {z: v for z, v in values.items() if z in go}
+                            for role, values in read["readings"].items()}
+                prefix = rules["hazards"][name]["prefix"]
+                check["disaster"] = f"{prefix}-{'SIM' if simulated else 'LIVE'}-{int(time.time())}"
+                out = (attest or _attest_and_pay)(check["disaster"], name, readings, read["basis"], simulated)
+                if out.get("attested"):
+                    summary = out.get("summary") or {}
+                    check["outcome"] = (f"attested by {', '.join(out.get('signers', []))}"
+                                        + (f"; {summary['created']} escrows created" if "created" in summary else ""))
+                else:
+                    check["outcome"] = f"no attestation: {out.get('reason', 'refused')}"
+        except (sources.SourceNotReady, official.OfficialNotReady) as exc:
+            check["outcome"] = f"no reading: {exc}"
+        except Exception as exc:  # details stay in the server log
+            log.exception("watch reading failed")
+            check["outcome"] = f"failed: {type(exc).__name__}"
+        _checks.append(check)
+    return check
+
+
+def run_forever() -> None:
+    """The loop the web app starts. It reads the interval again at every turn, so the watch can
+    be switched on or off in .env between two readings of a long-running process."""
+    while True:
+        try:
+            rules = rules_engine.load_rules(get_settings().rules_path)
+            every = interval(rules)
+            if every and sources.configured():
+                tick(rules)
+        except Exception:
+            log.exception("watch turn failed")
+            every = 0
+        time.sleep(every or 30)
+
+
+# ------------------------------------------------------------------ a typhoon played for the demo
+# Each step: what the agency's analysis says and what wellbian measures in Osaka, at one reading.
+# km: how far south-south-west of Osaka Bay the centre is. age: minutes since the analysis.
+STEPS: List[Dict[str, Any]] = [
+    {"label": "The typhoon is 600 km away: Osaka is outside its gale area, the air is calm",
+     "km": 600, "age": 20, "wind": 6.0},
+    {"label": "The analysis puts Osaka inside the storm area, but the wind has not arrived",
+     "km": 90, "age": 25, "wind": 14.0},
+    {"label": "Strong wind in Osaka, and the only analysis is five hours old: the bulletin is not current",
+     "km": 60, "age": 300, "wind": 36.0},
+    {"label": "Landfall: a fresh analysis puts Osaka inside the storm area and the wind is measured there",
+     "km": 60, "age": 15, "wind": 38.0},
+]
+SIM_STORM = {"id": "TC2699", "name": "SIMULATED", "max_wind": 45.0, "storm_km": 150, "gale_km": 400}
+BAY = (34.65, 135.46)   # Osaka Bay: the simulated centre moves along a line that passes 40 km west of it
+
+
+def _centre(km: float) -> Tuple[float, float]:
+    """A point `km` kilometres south-south-west of Osaka Bay."""
+    bearing = math.radians(200)
+    lat = BAY[0] + km * math.cos(bearing) / 111.2
+    return round(lat, 2), round(BAY[1] + km * math.sin(bearing) / (111.2 * math.cos(math.radians(lat))), 2)
+
+
+def simulated_clients(step: Mapping[str, Any], now: float) -> Tuple[httpx.Client, httpx.Client]:
+    """Transports that answer like wellbian and like the JMA for one step of the simulated
+    typhoon. Only Osaka is under it: any other city is calm."""
+    lat, lon = _centre(float(step["km"]))
+    issued = datetime.fromtimestamp(now - float(step["age"]) * 60, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    as_of = datetime.fromtimestamp(now - 120, timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+    today = datetime.fromtimestamp(now + 9 * 3600, timezone.utc).strftime("%Y-%m-%d")  # the station's day is local
+
+    def agency(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/targetTc.json"):
+            return httpx.Response(200, json=[{"tropicalCyclone": SIM_STORM["id"]}])
+        if request.url.path.endswith(f"/{SIM_STORM['id']}/specifications.json"):
+            return httpx.Response(200, json=[
+                {"name": {"en": SIM_STORM["name"]}},
+                {"part": {"en": "Analysis"}, "validtime": {"UTC": issued}, "position": {"deg": [lat, lon]},
+                 "maximumWind": {"sustained": {"m/s": str(SIM_STORM["max_wind"])}},
+                 "stormWarning": [{"range": {"km": str(SIM_STORM["storm_km"])}}],
+                 "galeWarning": [{"range": {"km": str(SIM_STORM["gale_km"])}}]}])
+        return httpx.Response(404, json={})
+
+    def provider(request: httpx.Request) -> httpx.Response:
+        path, city = request.url.path, request.url.params.get("city", "")
+        wind = float(step["wind"]) if city == "osaka" else 4.0
+        if path == "/api/v1/index":
+            return httpx.Response(200, json={"runId": "run_simulated", "asOf": as_of, "cities": [
+                {"city": city, "index": {"temp": 24.0, "humi": 90, "wind": wind, "precip": 0}}]})
+        if path == "/api/v1/sub/live":
+            return httpx.Response(200, json={"asOf": as_of, "verdictOracle": {"verdict": "verified"},
+                                             "index": {"runId": "run_simulated", "values": {"temp": 24.0, "humi": 90, "wind": wind}}})
+        if path == "/api/v1/agent/oracle":
+            return httpx.Response(200, json={"asOf": as_of, "verdict": "verified",
+                                             "index": {"temp": 24.0, "humi": 90, "wind": wind}})
+        if path.startswith("/api/v1/station/"):
+            parts = path.split("/")[4:]
+            if len(parts) == 1:
+                return httpx.Response(200, json={"station": {"icao": parts[0]}, "stationToday": today})
+            gust = float(step["wind"]) + 3 if parts[0] == "RJBB" else 6.0   # the day's strongest at the station
+            return httpx.Response(200, json={"date": parts[1], "revision": "simulated", "values": {
+                "tmax": 26, "humidityMean": 88, "windMean": gust / 2, "windMax": gust}})
+        return httpx.Response(404, json={})
+
+    return (httpx.Client(base_url="https://wellbian.simulated", transport=httpx.MockTransport(provider)),
+            httpx.Client(base_url="https://jma.simulated", transport=httpx.MockTransport(agency)))
+
+
+def play(rules: Mapping[str, Any], pause: float = 6.0, attest: Optional[Attest] = None,
+         running: Optional[Callable[[str, Mapping[str, Any]], Mapping[str, str]]] = None) -> List[Dict[str, Any]]:
+    """Play the approaching typhoon: one reading per step, the real path at the last one."""
+    out = []
+    for number, step in enumerate(STEPS, 1):
+        now = time.time()
+        client, official_client = simulated_clients(step, now)
+        try:
+            out.append(tick(rules, client, official_client, now, simulated=True,
+                            label=f"{number}/{len(STEPS)} {step['label']}", attest=attest, running=running))
+        finally:
+            client.close()
+            official_client.close()
+        if number < len(STEPS):
+            time.sleep(pause)
+    return out
