@@ -2,14 +2,13 @@
 shared among the right households, capped, and shared again when they come back unclaimed.
 Needs Postgres with the schema (gifts included); no ledger."""
 import json
-import time
 import uuid
 from decimal import Decimal as D
 
 import pytest
 from xrpl.wallet import Wallet
 
-from app import db
+from app import db, xrpl_client as xc
 from app.disburse import engine, gifts, keeper, pool
 from app.secrets_store import KeyStore, generate_key
 
@@ -24,7 +23,21 @@ def _ready() -> bool:
         return False
 
 
-pytestmark = pytest.mark.skipif(not _ready(), reason="needs Postgres with the gifts table")
+def _real_stack() -> bool:
+    """A node and a bootstrapped keystore: this database then mirrors a real ledger."""
+    try:
+        xc.ledger_time()
+        return KeyStore().has("Keeper")
+    except Exception:
+        return False
+
+
+# These tests write escrows that exist on no ledger. In a database that mirrors a real one they
+# would break the ledger tests and the keeper (and be broken by them): there,
+# tests/test_gifts_ledger.py covers the same ground for real.
+pytestmark = [pytest.mark.skipif(not _ready(), reason="needs Postgres with the gifts table"),
+              pytest.mark.skipif(_ready() and _real_stack(),
+                                 reason="this database mirrors a real ledger: see tests/test_gifts_ledger.py")]
 
 
 class Ledger:
@@ -32,12 +45,14 @@ class Ledger:
 
     def __init__(self):
         self.loose, self.vault, self.payments, self.created, self.n = D(0), D(0), [], [], 0
+        # After the gifts of earlier runs, and still a number a node would accept as a ledger index.
+        self.base = int(db.one("SELECT COALESCE(max(ledger_index), 0) AS n FROM gifts")["n"])
 
     def pay(self, amount, memo=None, sender="rGIVER"):
-        self.n += 1  # the ledger index below is always after the gifts of earlier runs
+        self.n += 1
         self.loose += D(amount)
         tx = {"Account": sender, "hash": f"{uuid.uuid4().hex.upper()}{self.n:032d}", "delivered": D(amount),
-              "ledger_index": int(time.time() * 1000) + self.n, "Memos": [{"Memo": {
+              "ledger_index": self.base + self.n, "Memos": [{"Memo": {
                   "MemoType": b"relief/v1".hex().upper(),
                   "MemoData": json.dumps({"p": "gift", **(memo or {})}).encode().hex().upper()}}]}
         self.payments.append(tx)
