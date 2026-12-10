@@ -35,11 +35,12 @@ def attestation(score=85.0, signers=("rA", "rB"), rules=RH):
             "Memos": memo({"d": "TY-1", "hz": "typhoon", "rules": rules, "ev": "00", "sim": 1})}
 
 
-def escrow(sequence=10, amount="1000", tier=3, att="ATT1", window=600, layer="NATIONAL", h=None):
+def escrow(sequence=10, amount="1000", tier=3, att="ATT1", window=600, layer="NATIONAL", h=None, need=45):
     return {"hash": f"ESC{sequence}", "TransactionType": "EscrowCreate", "Account": "rNAT", "Sequence": sequence,
             "Amount": {"currency": "RLUSD", "issuer": "rISSUER", "value": amount}, "Destination": "rHOUSE",
             "Condition": "A0258020", "CancelAfter": NOW - 700 + window, "date": NOW - 700, "meta": OK,
-            "Memos": memo({"d": "TY-1", "l": layer, "z": ZONE, "t": tier, "att": att, "h": h or f"h{sequence}"})}
+            "Memos": memo({"d": "TY-1", "l": layer, "z": ZONE, "t": tier, "att": att, "h": h or f"h{sequence}",
+                           **({} if need is None else {"n": need})})}
 
 
 class FakeLedger:
@@ -105,6 +106,25 @@ def test_amount_above_what_the_tier_allows_is_caught():
     # tier 1 (score 45): 500 x 1.0 x 2.0 x 1.2 = 1200 at most, under the 2000 cap
     report = run([escrow(amount="1500", tier=1)], attestation(score=45.0))
     assert checks(report) == ["C"] and "more than the rules can give" in report["findings"][0]["what"]
+
+
+def test_the_need_score_in_the_memo_bounds_the_amount():
+    # Tier 1, need 45: factor 1.0, so 1200 at most. Need 62: factor 1.25, so 1500.
+    low, high = attestation(score=45.0), attestation(score=45.0)
+    assert run([escrow(amount="1200", tier=1, need=45)], low)["findings"] == []
+    assert run([escrow(amount="1500", tier=1, need=62)], high)["findings"] == []
+    assert checks(run([escrow(amount="1501", tier=1, need=62)], attestation(score=45.0))) == ["C"]
+    # An escrow from before need scores existed carries none: it is held to the highest factor.
+    assert run([escrow(amount="1500", tier=1, need=None)], attestation(score=45.0))["findings"] == []
+
+
+def test_a_priority_layer_paying_below_its_need_floor_is_caught():
+    ngo = copy.deepcopy(RULES)
+    ngo["donors"]["NATIONAL"]["who"] = {"min_need": 55}
+    assert audit.audit(FakeLedger([escrow(amount="500", need=58)]), ngo, RH, ADDR)["findings"] == []
+    for need in (54, None):
+        report = audit.audit(FakeLedger([escrow(amount="500", need=need)]), ngo, RH, ADDR)
+        assert checks(report) == ["C"] and "this layer asks for 55" in report["findings"][0]["what"]
 
 
 def test_many_escrows_adding_up_past_the_cap_are_caught():

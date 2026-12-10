@@ -16,7 +16,7 @@ CREATE TABLE households (
     zone_code         TEXT NOT NULL REFERENCES zones(zone_code),
     address           TEXT NOT NULL,
     members           INTEGER NOT NULL CHECK (members >= 1),
-    category          TEXT NOT NULL CHECK (category IN ('elderly','child','disabled','none')),
+    situation         TEXT NOT NULL DEFAULT '',   -- a paragraph on the household's situation; see 02_needs.sql
     wallet_address    TEXT,
     prior_disasters   INTEGER NOT NULL DEFAULT 0 CHECK (prior_disasters >= 0),
     delegate_id       TEXT,

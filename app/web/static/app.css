@@ -41,3 +41,5 @@ td.report { max-width:340px; }
 .phone button.ghost { margin-top:6px; }
 .report-card { border-top:1px solid var(--line); padding:6px 0; }
 .report-card p { margin:4px 0; }
+q { font-style:italic; }
+span.tx { font-family:ui-monospace, monospace; font-size:12px; overflow-wrap:anywhere; }

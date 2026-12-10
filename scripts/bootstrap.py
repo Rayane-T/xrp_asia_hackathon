@@ -171,6 +171,10 @@ def main() -> int:
                 db.execute("UPDATE households SET wallet_address = %s WHERE id = %s",
                            (wallet.address, row["id"]))
         log(f"  {total} households in the registry, {len(rows)} with wallets ({made} new)")
+        from app.needs import assess  # noqa: E402  (needs the registry above)
+        sat = assess.run(only_stale=True)
+        log(f"need committee: {sat['assessed']} households discussed, {sat['skipped']} already up to date"
+            + (f", hashes anchored in {sat['anchor']}" if sat["anchor"] else ""))
     else:
         log("DATABASE_URL not set: skipped the registry")
 

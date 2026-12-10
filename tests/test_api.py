@@ -28,6 +28,7 @@ def test_simulation_and_review_routes_do_not_exist_outside_demo_mode(client, mon
     assert client.post("/council/TY-SIM-1796600000/sign", data={"party": "NGO", "outcome": "approve"}).status_code == 404
     assert client.post("/watch/simulate").status_code == 404 and client.post("/watch/check").status_code == 404
     assert client.post("/watch/replay").status_code == 404
+    assert client.post("/needs/1/assess").status_code == 404
 
 
 def test_the_watch_reads_for_real_only_when_the_provider_is_configured(client, monkeypatch):

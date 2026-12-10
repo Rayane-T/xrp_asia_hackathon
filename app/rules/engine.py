@@ -22,7 +22,7 @@ class Household:
     household_hash: str  # salted hash; the only household identifier that leaves the database
     zone_code: str  # for example JP-27-104 (Konohana ward, Osaka)
     members: int
-    category: str  # elderly | child | disabled | none
+    need: Optional[float] = None  # need score settled by the committee (app/needs); None: the rules' baseline
     prior_disasters: int = 0
 
 
@@ -70,11 +70,54 @@ def _where_ok(where: Mapping[str, Any], zone_code: str) -> bool:
     return False  # unknown condition: deny by default
 
 
-def _who_ok(who: Mapping[str, Any], category: str) -> bool:
-    categories = who.get("categories")
-    if categories == "any":
+def need_baseline(members: int, prior_disasters: int, rules: Mapping[str, Any]) -> tuple[float, List[str]]:
+    """The need score the rules alone give a household, and what it is made of.
+
+    Only the registry's variables count here, so two households with the same variables have
+    the same baseline. The committee (app/needs/committee.py) starts from this number."""
+    cfg = rules["needs"]["baseline"]
+    score, basis = float(cfg["base"]), [f"base {cfg['base']:g}"]
+    for applies, key, label in ((members == 1, "lives_alone", "one person"),
+                                (members >= 4, "large_household", f"{members} members"),
+                                (prior_disasters >= 1, "hit_before", "hit by an earlier disaster")):
+        if applies and cfg.get(key):
+            score += float(cfg[key])
+            basis.append(f"{label} {float(cfg[key]):+g}")
+    return min(max(score, 0.0), 100.0), basis
+
+
+def need_bounds(baseline: float, rules: Mapping[str, Any]) -> tuple[float, float]:
+    """The band the committee may move the score in. Nothing outside it is ever paid on."""
+    band = float(rules["needs"]["band"])
+    return max(baseline - band, 0.0), min(baseline + band, 100.0)
+
+
+def need_score(household: Household, rules: Mapping[str, Any]) -> float:
+    """The need score the money is computed from: the committee's score held inside the band
+    around the baseline, or the baseline when no committee has sat. The band is enforced here,
+    in the code that pays, whatever the registry says."""
+    baseline, _ = need_baseline(household.members, household.prior_disasters, rules)
+    if household.need is None:
+        return baseline
+    low, high = need_bounds(baseline, rules)
+    return min(max(float(household.need), low), high)
+
+
+def need_factor(need: float, rules: Mapping[str, Any]) -> Decimal:
+    """Highest step of the published table the score reaches."""
+    best = Decimal(1)
+    for minimum, factor in sorted(rules["needs"]["factor"], key=lambda row: row[0]):
+        if need >= minimum:
+            best = Decimal(str(factor))
+    return best
+
+
+def _who_ok(who: Mapping[str, Any], need: float) -> bool:
+    if who.get("any"):
         return True
-    return isinstance(categories, list) and category in categories
+    if "min_need" in who:
+        return need >= float(who["min_need"])
+    return False  # unknown condition: deny by default
 
 
 def allocate(
@@ -100,6 +143,8 @@ def allocate(
     if tier == 0:
         return []
     factor = household_factor(household.members, rules)
+    need = need_score(household, rules)
+    needed = need_factor(need, rules)
     hit_before = household.prior_disasters >= 1 or any(Decimal(v) > 0 for v in already.values())
     topup = Decimal(1) + (Decimal(str(rules["repeat_topup"])) if hit_before else 0)
     demo = bool(rules.get("demo_time_scale"))
@@ -110,9 +155,9 @@ def allocate(
             continue
         if not _where_ok(cfg["where"], household.zone_code):
             continue
-        if not _who_ok(cfg["who"], household.category):
+        if not _who_ok(cfg["who"], need):
             continue
-        wanted = Decimal(str(cfg["base_grant"])) * multiplier * factor * topup
+        wanted = Decimal(str(cfg["base_grant"])) * multiplier * factor * topup * needed
         entitled = min(wanted, Decimal(str(cfg["household_cap"])))
         amount = (entitled - Decimal(already.get(layer, 0))).quantize(CENT, rounding=ROUND_DOWN)
         if amount <= 0:

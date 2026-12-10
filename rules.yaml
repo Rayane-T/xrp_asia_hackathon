@@ -119,6 +119,30 @@ tiers:                          # zone score -> tier
   - {min: 60, tier: 2, multiplier: 1.5}
   - {min: 80, tier: 3, multiplier: 2.0}
 
+# How much a household needs help, 0 to 100. The rules compute a baseline from the registry's
+# variables: same variables, same baseline. A committee of agents then reads the paragraph that
+# describes the household's situation and moves the score, inside the band only. See
+# app/needs/committee.py. The paragraph and the discussion stay off the ledger; their hash goes on it.
+needs:
+  baseline: {base: 40, lives_alone: 5, large_household: 5, hit_before: 5}   # large: four members or more
+  band: 20                      # the committee moves the score at most this far from the baseline
+  per_agent: 10                 # and one agent's own adjustment at most this far
+  settle_within: 2              # the contradictor accepts an answer this close to its counter-proposal
+  factor: [[0, 1.0], [50, 1.1], [60, 1.25]]   # need score -> multiplier on the grant, highest step reached
+  committee:                    # role: health | isolation | access | challenger (exactly one challenger)
+    - name: Health
+      role: health
+      mandate: Illness, disability, age, pregnancy, and anything that depends on medicine, equipment or electricity. Asks what happens to this person in three days without power, transport or a pharmacy.
+    - name: Isolation
+      role: isolation
+      mandate: Who would notice, and who would come. Living alone, family far away, language, no phone, nobody to carry or to warn. Also counts the help that is really there.
+    - name: Access
+      role: access
+      mandate: The home and the way out of it. Floor and lift, building, water nearby, distance to shops and shelter, a car or none, and the money to absorb a loss.
+    - name: Contradictor
+      role: challenger
+      mandate: Looks for exaggeration. Reads each adjustment against the paragraph, points to what the others left out, and proposes a smaller figure when the words do not carry the number. Never raises a score.
+
 household_factor: {per_extra_member: 0.25, max_factor: 2.0}
 repeat_topup: 0.20              # +20% if hit by a prior disaster
 
@@ -126,7 +150,7 @@ donors:
   NATIONAL:
     account: DonorNational
     where: {country: JP}
-    who: {categories: any}
+    who: {any: true}
     min_tier: 1
     base_grant: 500
     household_cap: 2000
@@ -135,7 +159,7 @@ donors:
   PREFECTURE:
     account: DonorPrefecture
     where: {prefecture: JP-27}
-    who: {categories: any}
+    who: {any: true}
     min_tier: 1
     base_grant: 200
     household_cap: 800
@@ -144,7 +168,7 @@ donors:
   NGO:
     account: DonorNGO
     where: {any: true}
-    who: {categories: [elderly, child, disabled]}
+    who: {min_need: 55}        # the need score the committee settled, see needs above
     min_tier: 2
     base_grant: 300
     household_cap: 600

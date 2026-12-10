@@ -68,10 +68,10 @@ def test_donors_have_the_same_conditions():
         n = _numbers(text)
         assert (n["minTier"], n["base"], n["cap"], n["days"]) == (
             rule["min_tier"], rule["base_grant"], rule["household_cap"], rule["window"]["real_days"]), layer
-        who = re.search(r"who:(null|\[.*?\])", text).group(1)
-        assert (None if who == "null" else json.loads(who)) == (
-            None if rule["who"]["categories"] == "any" else rule["who"]["categories"]), layer
-        where = re.search(r'where:(.*?), who', text).group(1)
+        floor = re.search(r"minNeed:(null|[\d.]+)", text).group(1)
+        assert (None if floor == "null" else float(floor)) == rule["who"].get("min_need"), layer
+        assert rule["who"].get("any") or "min_need" in rule["who"], layer
+        where = re.search(r'where:(.*?), minNeed', text).group(1)
         if rule["where"].get("any"):
             assert where == "()=>true", layer
         else:
@@ -88,3 +88,19 @@ def test_fraud_and_trigger_constants_are_the_same():
     assert constants["TRIGGER"] == fusion.TRIGGER == min(t["min"] for t in RULES["tiers"])
     assert constants["OUTLIER"] == fusion.OUTLIER_TOLERANCE
     assert constants["DISSENT"] == agents.DISSENT_TOLERANCE
+
+
+
+def test_need_factor_and_need_scores_are_the_ones_the_rules_and_the_scripted_committee_give(monkeypatch):
+    assert json.loads(re.search(r"needFactor:(\[\[.*?\]\])", PAGE).group(1)) == [list(s) for s in RULES["needs"]["factor"]]
+    from app import registry
+    from app.needs import committee
+    monkeypatch.setenv("REGISTRY_SALT", "walkthrough")
+    specialists, challenger = committee.config(RULES)
+    raw = re.findall(r'\[(\d+),"(JP-\d\d-\d\d\d)",(\d+),([\d.]+),(\d)', re.search(r"const RAW = (.*?);\n", PAGE, re.S).group(1))
+    rows = registry.synthetic_households()
+    assert len(raw) == len(rows) == 35
+    for (number, zone, members, need, prior), row in zip(raw, rows):
+        assert (zone, int(members), int(prior)) == (row["zone_code"], row["members"], row["prior_disasters"]), number
+        case = committee.build_case(number, zone, row["members"], row["prior_disasters"], row["situation"], RULES)
+        assert committee.run(case, specialists, challenger, committee.ScriptedVoice()).score == float(need), number

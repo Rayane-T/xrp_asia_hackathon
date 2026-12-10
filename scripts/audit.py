@@ -152,11 +152,18 @@ def allowed_zone(layer: Dict[str, Any], zone: str) -> bool:
     return False
 
 
-def largest_grant(layer: Dict[str, Any], tier: int, rules: Dict[str, Any]) -> Decimal:
-    """The most the rules can give one household from this layer at this tier."""
+def largest_grant(layer: Dict[str, Any], tier: int, rules: Dict[str, Any], need_score: Any = None) -> Decimal:
+    """The most the rules can give one household from this layer at this tier.
+
+    An escrow's memo carries the need score its amount was computed with ("n"): the grant is
+    then held to the factor the rules give that score. Without it, to the highest factor."""
     multiplier = next((Decimal(str(r["multiplier"])) for r in rules["tiers"] if int(r["tier"]) == tier), Decimal(0))
+    steps = sorted(rules.get("needs", {}).get("factor", []), key=lambda row: row[0])
+    need = max((Decimal(str(row[1])) for row in steps), default=Decimal(1))
+    if isinstance(need_score, (int, float)) and not isinstance(need_score, bool):
+        need = next((Decimal(str(f)) for minimum, f in reversed(steps) if need_score >= minimum), Decimal(1))
     top = (Decimal(str(layer["base_grant"])) * multiplier * Decimal(str(rules["household_factor"]["max_factor"]))
-           * (1 + Decimal(str(rules.get("repeat_topup", 0)))))
+           * (1 + Decimal(str(rules.get("repeat_topup", 0)))) * need)
     return min(top, Decimal(str(layer["household_cap"])))
 
 
@@ -460,16 +467,19 @@ def audit(ledger: Ledger, rules: Dict[str, Any], rules_hash: str, addresses: Dic
                 flag("C", f"tier {tier} is below the layer's minimum {layer['min_tier']}")
             if not allowed_zone(layer, str(memo.get("z"))):
                 flag("C", f"zone {memo.get('z')} is outside the layer's area")
-            if value > largest_grant(layer, tier, rules):
+            if value > largest_grant(layer, tier, rules, memo.get('n')):
                 flag("C", f"amount {value} is more than the rules can give at tier {tier} "
-                          f"({largest_grant(layer, tier, rules)})")
+                          f"({largest_grant(layer, tier, rules, memo.get('n'))})")
+            floor = layer.get("who", {}).get("min_need")
+            if floor is not None and not (isinstance(memo.get("n"), (int, float)) and memo["n"] >= floor):
+                flag("C", f"paid on a need score of {memo.get('n')}, this layer asks for {floor}")
             household = str(memo.get("h"))
             if (memo.get("d"), household, tranche) in paid_for:
                 flag("C", "second escrow for the same household, disaster and stage")
             paid_for.add((memo.get("d"), household, tranche))
             # Across the stages of one disaster a household never gets more than the latest tier allows.
             granted[(memo.get("d"), household)] += value
-            if granted[(memo.get("d"), household)] > largest_grant(layer, tier, rules):
+            if granted[(memo.get("d"), household)] > largest_grant(layer, tier, rules, memo.get('n')):
                 flag("C", f"stages add up to {granted[(memo.get('d'), household)]}, more than tier {tier} allows")
             # Grants whose spending windows overlap, whatever the disaster: never more than the cap,
             # and never two disasters paid in full. Together they stay within what the highest of
@@ -479,9 +489,9 @@ def audit(ledger: Ledger, rules: Dict[str, Any], rules_hash: str, addresses: Dic
             if running > Decimal(str(layer["household_cap"])):
                 flag("C", f"household holds {running} across overlapping grants, cap {layer['household_cap']}")
             highest = max([tier] + [e["tier"] for e in current])
-            if {e["disaster"] for e in current} - {memo.get("d")} and running > largest_grant(layer, highest, rules):
+            if {e["disaster"] for e in current} - {memo.get("d")} and running > largest_grant(layer, highest, rules, memo.get('n')):
                 flag("C", f"household holds {running} across overlapping disasters, more than tier {highest} "
-                          f"allows ({largest_grant(layer, highest, rules)}): a disaster was paid twice")
+                          f"allows ({largest_grant(layer, highest, rules, memo.get('n'))}): a disaster was paid twice")
             per_household[household].append({"value": value, "until": tx["CancelAfter"], "tier": tier,
                                              "disaster": memo.get("d")})
 

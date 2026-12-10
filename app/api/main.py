@@ -28,6 +28,7 @@ from app.config import get_settings
 from app.disburse import engine, keeper, pool
 from app.fraud import posthoc, precheck
 from app.identity import verify
+from app.needs import assess as needs
 from app.offline import gateway, mesh, packet, receipt, sealed
 from app.oracle import attest, council, cycle, field, intake, official, simulate, sources, watch
 from app.rules import engine as rules_engine
@@ -189,7 +190,7 @@ def coordinator_fragment(request: Request):
     rules = rules_engine.load_rules(get_settings().rules_path)
     return templates.TemplateResponse(request, "_coordinator.html", _ctx(
         request, disasters=disasters, zones=zones, states=states, queue=queue,
-        positions=_positions(), jobs=dict(_jobs), protocol=protocol, ground_reports=simulate.GROUND_REPORTS,
+        positions=_positions(), jobs={k: v for k, v in _jobs.items() if not k.startswith("needs:")}, protocol=protocol, ground_reports=simulate.GROUND_REPORTS,
         review=rules["oracle"]["review"], watch_every=watch.interval(rules), watch_live=sources.configured(),
         watch_checks=[dict(c, when=time.strftime("%H:%M:%S", time.localtime(c["at"]))) for c in reversed(watch.checks())][:5],
         watch_sources=", ".join(f"{c}: {v['source'].upper()}, analysis at most {v['max_age_minutes']} min old"
@@ -590,10 +591,76 @@ def fraud_respond(wallet: str = Form(..., max_length=40)):
     return RedirectResponse("/coordinator", status_code=303)
 
 
+# ---------------------------------------------------------------- need committee
+def _need_view(h: Dict[str, Any], rules: Dict[str, Any]) -> Dict[str, Any]:
+    """What the rules make of a household's need score: baseline, band, the score in force, what it changes."""
+    baseline, basis = rules_engine.need_baseline(h["members"], h["prior_disasters"], rules)
+    low, high = rules_engine.need_bounds(baseline, rules)
+    score = rules_engine.need_score(rules_engine.Household(
+        h["household_hash"], h["zone_code"], h["members"],
+        None if h["need_score"] is None else float(h["need_score"]), h["prior_disasters"]), rules)
+    return {"baseline": baseline, "basis": basis, "low": low, "high": high, "score": score,
+            "factor": rules_engine.need_factor(score, rules),
+            "priority": [layer for layer, cfg in rules["donors"].items()
+                         if "min_need" in cfg["who"] and score >= cfg["who"]["min_need"]]}
+
+
+@app.get("/needs", response_class=HTMLResponse)
+def needs_index(request: Request):
+    rules = rules_engine.load_rules(get_settings().rules_path)
+    rows = db.query(
+        "SELECT h.id, h.zone_code, h.members, h.prior_disasters, h.situation, h.need_score, h.household_hash, "
+        "a.voice, a.anchor_hash, a.transcript_hash FROM households h "
+        "LEFT JOIN need_assessments a ON a.id = h.need_assessment ORDER BY h.id")
+    for r in rows:
+        r["need"] = _need_view(r, rules)
+    return templates.TemplateResponse(request, "needs_index.html", _ctx(
+        request, rows=rows, cfg=rules["needs"],
+        floors={layer: cfg["who"]["min_need"] for layer, cfg in rules["donors"].items() if "min_need" in cfg["who"]}))
+
+
+@app.get("/needs/{household_id}", response_class=HTMLResponse)
+def needs_page(request: Request, household_id: int):
+    return templates.TemplateResponse(request, "needs.html", _ctx(request, h=_household(household_id)))
+
+
+@app.get("/frag/needs/{household_id}", response_class=HTMLResponse)
+def needs_fragment(request: Request, household_id: int):
+    h = _household(household_id)
+    rules = rules_engine.load_rules(get_settings().rules_path)
+    return templates.TemplateResponse(request, "_needs.html", _ctx(
+        request, h=h, need=_need_view(h, rules), a=needs.latest(household_id),
+        stale=needs.stale(h, rules), job=_jobs.get(f"needs:{household_id}", "")))
+
+
+def _needs_job(household_id: int) -> None:
+    key = f"needs:{household_id}"
+    try:
+        out = needs.run([household_id])
+        _jobs[key] = ("the committee has sat again" + (", and the hash of its discussion is on the ledger"
+                                                       if out["anchor"] else "; its hash is not anchored yet"))
+    except Exception as exc:
+        log.exception("need assessment failed")
+        _jobs[key] = f"failed: {type(exc).__name__}"
+
+
+@app.post("/needs/{household_id}/assess")
+def needs_assess(household_id: int):
+    """Sit the committee again for one household. The agents only ever move the score inside the band."""
+    _demo_only()
+    _household(household_id)
+    key = f"needs:{household_id}"
+    if _jobs.get(key) == "the committee is discussing":
+        raise HTTPException(status_code=409, detail="the committee is already discussing this household")
+    _jobs[key] = "the committee is discussing"
+    threading.Thread(target=_needs_job, args=(household_id,), daemon=True).start()
+    return RedirectResponse(f"/needs/{household_id}", status_code=303)
+
+
 # ------------------------------------------------------------------- survivor
 def _household(household_id: int) -> dict:
-    row = db.one("SELECT id, zone_code, members, category, wallet_address, status, household_hash "
-                 "FROM households WHERE id = %s", (household_id,))
+    row = db.one("SELECT id, zone_code, members, prior_disasters, situation, need_score, need_assessment, "
+                 "wallet_address, status, household_hash FROM households WHERE id = %s", (household_id,))
     if row is None:
         raise HTTPException(status_code=404)
     return row
@@ -602,7 +669,7 @@ def _household(household_id: int) -> dict:
 @app.get("/survivor", response_class=HTMLResponse)
 def survivor_index(request: Request):
     rows = db.query(
-        "SELECT h.id, h.zone_code, h.category, count(a.id) FILTER (WHERE a.state = 'open') AS open "
+        "SELECT h.id, h.zone_code, h.need_score, count(a.id) FILTER (WHERE a.state = 'open') AS open "
         "FROM households h LEFT JOIN allocations a ON a.household_id = h.id "
         "WHERE h.wallet_address IS NOT NULL GROUP BY h.id ORDER BY open DESC, h.id")
     return templates.TemplateResponse(request, "survivor_index.html", _ctx(request, rows=rows))

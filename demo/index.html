@@ -235,20 +235,22 @@ const RULES = {
   },
   tiers:[{min:40,tier:1,mult:1},{min:60,tier:2,mult:1.5},{min:80,tier:3,mult:2}],
   perExtraMember:.25, maxFactor:2, repeatTopup:.2,
+  needFactor:[[0,1],[50,1.1],[60,1.25]],
   donors:{
-    NATIONAL:{label:"National", color:"var(--national)", funding:100000, where:z=>z.startsWith("JP"), who:null, minTier:1, base:500, cap:2000, window:180, days:30},
-    PREFECTURE:{label:"Prefecture", color:"var(--prefecture)", funding:30000, where:z=>z.startsWith("JP-27"), who:null, minTier:1, base:200, cap:800, window:120, days:14},
-    NGO:{label:"NGO", color:"var(--ngo)", funding:20000, where:()=>true, who:["elderly","child","disabled"], minTier:2, base:300, cap:600, window:60, days:7}
+    NATIONAL:{label:"National", color:"var(--national)", funding:100000, where:z=>z.startsWith("JP"), minNeed:null, minTier:1, base:500, cap:2000, window:180, days:30},
+    PREFECTURE:{label:"Prefecture", color:"var(--prefecture)", funding:30000, where:z=>z.startsWith("JP-27"), minNeed:null, minTier:1, base:200, cap:800, window:120, days:14},
+    NGO:{label:"NGO", color:"var(--ngo)", funding:20000, where:()=>true, minNeed:55, minTier:2, base:300, cap:600, window:60, days:7}
   },
   posthoc:{minSources:2, minAmount:100}
 };
 const LAYERS = Object.keys(RULES.donors);
 const ZONES = [["JP-27-104","Konohana"],["JP-27-107","Minato"],["JP-27-125","Suminoe"],["JP-27-108","Taisho"],["JP-27-113","Nishiyodogawa"],["JP-13-108","Koto"]];
 const ZNAME = Object.fromEntries(ZONES);
-/* Same 35 synthetic households as app/registry.py (seed 17): id, zone, members, category, prior disasters. */
-const RAW = [[1,"JP-27-107",1,"disabled",0],[2,"JP-27-125",5,"elderly",0],[3,"JP-27-108",1,"disabled",0],[4,"JP-27-113",3,"none",0],[5,"JP-13-108",4,"elderly",0],[6,"JP-27-104",1,"elderly",0],[7,"JP-27-107",2,"elderly",0],[8,"JP-27-125",1,"elderly",0],[9,"JP-27-108",4,"elderly",0],[10,"JP-27-113",1,"none",0],[11,"JP-13-108",1,"none",0],[12,"JP-27-104",4,"none",0],[13,"JP-27-107",2,"elderly",1],[14,"JP-27-125",1,"none",0],[15,"JP-27-108",2,"none",0],[16,"JP-27-113",3,"none",0],[17,"JP-13-108",5,"none",0],[18,"JP-27-104",3,"elderly",1],[19,"JP-27-107",2,"disabled",0],[20,"JP-27-125",1,"disabled",0],[21,"JP-27-108",3,"none",0],[22,"JP-27-113",2,"elderly",0],[23,"JP-13-108",3,"child",0],[24,"JP-27-104",3,"elderly",1],[25,"JP-27-107",1,"disabled",1],[26,"JP-27-125",2,"none",0],[27,"JP-27-108",5,"none",0],[28,"JP-27-113",5,"none",1],[29,"JP-13-108",3,"none",0],[30,"JP-27-104",2,"none",0],
-  [31,"JP-13-108",1,"disabled",0,"rejected","duplicate identity: same national id as household 1, already registered in Minato, Osaka"],
-  [32,"JP-27-125",1,"none",0,"hold","address stacking: more than 3 households at one address"],[33,"JP-27-125",1,"none",0,"hold","address stacking: more than 3 households at one address"],[34,"JP-27-125",1,"none",0,"hold","address stacking: more than 3 households at one address"],[35,"JP-27-125",1,"none",0,"hold","address stacking: more than 3 households at one address"]];
+/* Same 35 synthetic households as app/registry.py (seed 17): id, zone, members, need score, prior disasters.
+   The need score is the one the scripted need committee settles for the household's paragraph (app/needs). */
+const RAW = [[1,"JP-27-107",1,63,0],[2,"JP-27-125",5,39,0],[3,"JP-27-108",1,52,0],[4,"JP-27-113",3,42,0],[5,"JP-13-108",4,64,0],[6,"JP-27-104",1,65,0],[7,"JP-27-107",2,54,0],[8,"JP-27-125",1,58,0],[9,"JP-27-108",4,33,0],[10,"JP-27-113",1,47,0],[11,"JP-13-108",1,54,0],[12,"JP-27-104",4,65,0],[13,"JP-27-107",2,65,1],[14,"JP-27-125",1,37,0],[15,"JP-27-108",2,47,0],[16,"JP-27-113",3,41,0],[17,"JP-13-108",5,55,0],[18,"JP-27-104",3,62,1],[19,"JP-27-107",2,51,0],[20,"JP-27-125",1,65,0],[21,"JP-27-108",3,29,0],[22,"JP-27-113",2,59,0],[23,"JP-13-108",3,48,0],[24,"JP-27-104",3,53,1],[25,"JP-27-107",1,68,1],[26,"JP-27-125",2,30,0],[27,"JP-27-108",5,59,0],[28,"JP-27-113",5,63,1],[29,"JP-13-108",3,34,0],[30,"JP-27-104",2,29,0],
+  [31,"JP-13-108",1,63,0,"rejected","duplicate identity: same national id as household 1, already registered in Minato, Osaka"],
+  [32,"JP-27-125",1,45,0,"hold","address stacking: more than 3 households at one address"],[33,"JP-27-125",1,45,0,"hold","address stacking: more than 3 households at one address"],[34,"JP-27-125",1,45,0,"hold","address stacking: more than 3 households at one address"],[35,"JP-27-125",1,45,0,"hold","address stacking: more than 3 households at one address"]];
 const TRIGGER = 40, OUTLIER = 30, DISSENT = 30;
 const ROLES = ["primary","confirm","reports"];
 const AGENT_NAMES = {primary:"Agent A",confirm:"Agent B",reports:"Agent C"};
@@ -302,10 +304,11 @@ function tierFor(score){let best={tier:0,mult:0}; for(const t of RULES.tiers) if
 function allocate(h, score){
   const t=tierFor(score); if(!t.tier) return [];
   const factor=Math.min(1+RULES.perExtraMember*Math.max(h.members-1,0),RULES.maxFactor), topup=1+(h.prior>=1?RULES.repeatTopup:0), out=[];
+  let need=1; for(const [min,f] of RULES.needFactor) if(h.need>=min) need=f;
   for(const layer of LAYERS){const d=RULES.donors[layer];
-    if(t.tier<d.minTier||!d.where(h.zone)||(d.who&&!d.who.includes(h.category))) continue;
-    const wanted=d.base*t.mult*factor*topup, amount=Math.floor(Math.min(wanted,d.cap)*100+1e-6)/100;
-    if(amount>0) out.push({layer,amount,tier:t.tier,mult:t.mult,factor,topup,capped:wanted>d.cap,window:d.window});}
+    if(t.tier<d.minTier||!d.where(h.zone)||(d.minNeed!==null&&h.need<d.minNeed)) continue;
+    const wanted=d.base*t.mult*factor*topup*need, amount=Math.floor(Math.min(wanted,d.cap)*100+1e-6)/100;
+    if(amount>0) out.push({layer,amount,tier:t.tier,mult:t.mult,factor,topup,need,capped:wanted>d.cap,window:d.window});}
   return out;
 }
 /* Mesh flooding, same algorithm as app/offline/mesh.py: TTL, duplicate suppression, retransmission rounds.
@@ -332,7 +335,7 @@ let S, runId = 0, seedCounter = 17;
 function freshState(){return {
   phase:"idle", hazard:S?S.hazard:"typhoon", levels:S?S.levels:null, busy:false, touring:false,
   time:0, speed:1, clockOn:false, selected:null, scores:{}, escrows:[], txs:[], collector:{total:0,from:[],flagged:false,frozen:false}, clawed:0,
-  households:RAW.map(r=>({id:r[0],zone:r[1],members:r[2],category:r[3],prior:r[4],status:r[5]||"active",reason:r[6]||"",verified:false,balance:0,forwarded:0,flow:[],notes:[],seen:0,unread:0,offline:false}))
+  households:RAW.map(r=>({id:r[0],zone:r[1],members:r[2],need:r[3],prior:r[4],status:r[5]||"active",reason:r[6]||"",verified:false,balance:0,forwarded:0,flow:[],notes:[],seen:0,unread:0,offline:false}))
 };}
 const $ = s => document.querySelector(s);
 const fmt = n => n.toLocaleString("en-US",{maximumFractionDigits:2});
@@ -399,7 +402,7 @@ function buildScene(){
       const rings={}; LAYERS.forEach((L,j)=>{const r=9.5+j*3.6, c=el("circle",{class:"ring",cx,cy,r,stroke:RULES.donors[L].color,transform:`rotate(-90 ${cx} ${cy})`,opacity:0},hg); rings[L]={c,len:2*Math.PI*r};});
       el("circle",{class:"core",cx,cy,r:6},hg); const badge=el("circle",{class:"badge",cx:cx+13,cy:cy-13,r:4,display:"none"},hg);
       el("text",{x:cx,y:cy+33,"font-size":9.5,"text-anchor":"middle",class:"t-muted"},hg,"#"+h.id);
-      el("title",{},hg,`Household ${h.id}: ${h.members} member(s), ${h.category==="none"?"no priority category":h.category}`);
+      el("title",{},hg,`Household ${h.id}: ${h.members} member(s), need score ${h.need}`);
       hg.addEventListener("click",()=>select(h.id)); hg.addEventListener("keydown",e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();select(h.id);}});
       G.hh[h.id]={g:hg,cx,cy,rings,badge};});});
   G.fx=el("g",{"pointer-events":"none"});
@@ -466,14 +469,14 @@ function renderInspector(){
   const notes=h.notes.map((n,i)=>`<div class="note ${n.cls}${i>=h.seen?" new":""}"><time>at ${n.t} s</time>${n.text}</div>`).reverse().join("");
   h.seen=h.notes.length; h.unread=0; G.hh[h.id].badge.setAttribute("display","none");
   let html=`<div class="phone"><div class="bar"><span>Relief wallet</span>${h.offline?'<span class="off">✕ no network</span>':'<span class="onl">● online</span>'}</div>
-    <div class="who"><b>Household #${h.id}</b> · ${ZNAME[h.zone]}<div class="hint" style="margin:0">${h.members} member${h.members>1?"s":""} · ${h.category==="none"?"no priority category":h.category}${h.prior?" · hit by a prior disaster (+20%)":""}</div></div>
+    <div class="who"><b>Household #${h.id}</b> · ${ZNAME[h.zone]}<div class="hint" style="margin:0">${h.members} member${h.members>1?"s":""} · need score ${h.need}${h.prior?" · hit by a prior disaster (+20%)":""}</div></div>
     <div class="bal"><b>${fmt(h.balance)}</b> RLUSD ${h.verified?'<span class="pill released">identity verified</span>':""}</div>`;
   if(h.status!=="active") html+=`<p style="color:var(--warn);margin:0 0 6px;font-size:13px">Your registration is ${h.status==="hold"?"under review":"rejected"}: ${h.reason}. No aid is locked for it. A review is decided by a person, not by the software.</p>`;
   html+=`<div id="meshBox"></div><h3>Notifications</h3><div class="notes">${notes||`<div class="note"><time>now</time>${h.status!=="active"?"Nothing to do for now.":S.phase==="idle"||S.phase==="oracle"?"You are registered. If a disaster hits your zone, aid will be announced here.":S.scores[h.zone]===undefined?"Your zone is not in the declared disaster.":"No aid is waiting."}</div>`}</div>`;
   if(es.length){
     html+=`<h3>Your aid</h3><table><tr><th>From</th><th style="text-align:right">RLUSD</th><th>State</th></tr>`;
     for(const e of es){const d=RULES.donors[e.layer], left=Math.max(Math.ceil(e.cancelAfter-S.time),0);
-      html+=`<tr><td><span class="lay" style="background:${d.color}"></span>${d.label}<div class="hint" style="margin:0" title="How the amount is computed from the public rules">${d.base} × ${e.mult} tier × ${e.factor} size${e.topup>1?" × 1.2 repeat":""}${e.capped?`, capped at ${d.cap}`:""}</div></td>
+      html+=`<tr><td><span class="lay" style="background:${d.color}"></span>${d.label}<div class="hint" style="margin:0" title="How the amount is computed from the public rules">${d.base} × ${e.mult} tier × ${e.factor} size${e.topup>1?" × 1.2 repeat":""}${e.need>1?` × ${e.need} need`:""}${e.capped?`, capped at ${d.cap}`:""}</div></td>
         <td class="num">${fmt(e.amount)}</td><td><span class="pill ${e.state}">${e.state==="open"?`waiting · ${left} s left`:e.state==="released"?"received":"returned to donor"}</span></td></tr>`;}
     html+=`</table>`;
   }
@@ -597,7 +600,7 @@ async function createEscrows(){
   let i=0;
   await Promise.all(jobs.map(async({h,a})=>{const v=G.vault[a.layer], p=G.hh[h.id]; await sleep(18*i++);
     await fly(v.px,v.py,p.cx,p.cy,{color:RULES.donors[a.layer].color,r:3.5,dur:800,bend:.08});
-    S.escrows.push({hid:h.id,layer:a.layer,amount:a.amount,state:"open",created:0,cancelAfter:a.window,window:a.window,mult:a.mult,factor:a.factor,topup:a.topup,capped:a.capped,tier:a.tier});
+    S.escrows.push({hid:h.id,layer:a.layer,amount:a.amount,state:"open",created:0,cancelAfter:a.window,window:a.window,mult:a.mult,factor:a.factor,topup:a.topup,need:a.need,capped:a.capped,tier:a.tier});
     per[a.layer]=per[a.layer]||{n:0,t:0}; per[a.layer].n++; per[a.layer].t+=a.amount; renderRings(); renderStats();
     const d=RULES.donors[a.layer]; notify(h,"",`Aid is waiting for you: <b>${fmt(a.amount)} RLUSD</b> from the ${d.label} donor. Claim it within ${d.window} s (${d.days} days in a real deployment).`);}));
   for(const id of new Set(S.escrows.map(e=>e.hid))) notify(S.households.find(h=>h.id===id),"act","<b>Action needed:</b> verify your identity to receive your aid.");
@@ -723,7 +726,7 @@ async function tour(){
     select(2); await sleep(400);
     await runDisaster(); caption("Every household is told on its phone: who gave, how much, and by when. This is household #2.","good"); await sleep(3200);
     const pick=(zone,fn)=>S.households.find(h=>h.zone===zone&&S.escrows.some(e=>e.hid===h.id&&e.state==="open")&&(!fn||fn(h)));
-    let h=pick("JP-27-125",x=>x.category!=="none"); select(h.id); await sleep(900); await claimOnline(h); await sleep(2600);
+    let h=pick("JP-27-125",x=>x.need>=55); select(h.id); await sleep(900); await claimOnline(h); await sleep(2600);
     h=pick("JP-27-108"); select(h.id); await sleep(900); await claimWrong(h); await sleep(2800);
     h=pick("JP-27-113"); select(h.id); await sleep(900); await claimOffline(h); await sleep(2800);
     caption("Now time passes. Each donor layer has its own window: 60, 120 and 180 seconds here, days in production.","live"); S.speed=20; renderControls();

@@ -72,6 +72,11 @@ def run(
             (list(zone_scores) if pay_zones is None else sorted(pay_zones & set(zone_scores)),),
         ).fetchall()
 
+        # The discussion that set each household's need score: its hash goes into the escrow memo.
+        discussed = {r["id"]: r["transcript_hash"] for r in conn.execute(
+            "SELECT id, transcript_hash FROM need_assessments WHERE id = ANY(%s)",
+            ([h["need_assessment"] for h in households if h["need_assessment"] is not None],)).fetchall()}
+
         pending: Dict[str, List[dict]] = defaultdict(list)  # donor account name -> allocation rows
         overlap = {"households": 0, "difference": 0, "covered": 0}  # households another running disaster already reached
         for h in households:
@@ -101,7 +106,9 @@ def run(
                     (h["id"], disaster_id, now)).fetchall()}
                 already = {layer: total - running.get(layer, Decimal(0)) for layer, total in already.items()}
             household = rules_engine.Household(
-                h["household_hash"], h["zone_code"], h["members"], h["category"], h["prior_disasters"])
+                h["household_hash"], h["zone_code"], h["members"],
+                None if h["need_score"] is None else float(h["need_score"]), h["prior_disasters"])
+            need = rules_engine.need_score(household, rules)  # the committee's score, held in the band
             overlapping = any(total > 0 for total in already.values())
             granted = 0
             for alloc in rules_engine.allocate(household, zone_scores[h["zone_code"]], rules, now, already):
@@ -127,6 +134,9 @@ def run(
                     "z": h["zone_code"], **({"tr": revision} if revision > 1 else {}),
                     "h": h["household_hash"], "t": alloc.tier, "use": ",".join(alloc.use),
                     "att": attestation_hash, "sim": int(simulated),
+                    # The need score the amount was computed with, and the discussion behind it.
+                    "n": need, **({"na": discussed[h["need_assessment"]]}
+                                  if h["need_assessment"] in discussed else {}),
                 }
                 pending[alloc.account].append(row)
             if overlapping and rules_engine.tier_for(zone_scores[h["zone_code"]], rules)[0]:

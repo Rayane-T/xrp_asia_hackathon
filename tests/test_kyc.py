@@ -78,8 +78,8 @@ def household(monkeypatch):
         conn.execute("INSERT INTO zones (zone_code, name, prefecture) VALUES ('JP-27-107', 'Minato', 'JP-27') "
                      "ON CONFLICT DO NOTHING")
         row = conn.execute(
-            "INSERT INTO households (household_hash, national_id_hash, zone_code, address, members, category, "
-            "wallet_address) VALUES (%s, %s, 'JP-27-107', 'x', 1, 'none', 'rTestWallet11111111111111111111') "
+            "INSERT INTO households (household_hash, national_id_hash, zone_code, address, members, "
+            "wallet_address) VALUES (%s, %s, 'JP-27-107', 'x', 1, 'rTestWallet11111111111111111111') "
             "RETURNING id", (hashlib.sha256(str(id(conn)).encode() + __import__("os").urandom(8)).hexdigest(),
                              registry.salted_hash("nid", "DOC-12345"))).fetchone()
     yield row["id"]
