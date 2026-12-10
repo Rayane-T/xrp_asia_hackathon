@@ -47,6 +47,14 @@ def verify_and_issue(household_id: int, national_id: str, face_ok: bool,
             (household_id, "via delegate" if delegate else "direct"),
         )
         raise PermissionError("ID check failed")
+    return issue_and_accept(household_id)
+
+
+def issue_and_accept(household_id: int) -> Dict[str, Any]:
+    """Put the credential on the ledger. The caller has already decided that the person is who
+    they say: the simulated check above, or the identity provider (app/identity/kyc.py)."""
+    ks = KeyStore()
+    bridge = ks.wallet("IdentityBridge")
     wallet = ks.wallet(f"Household-{household_id}")
     issued = cred.issue(bridge, wallet.address, cred.RELIEF_VERIFIED, uri=f"relief:household:{household_id}")
     accepted = cred.accept(wallet, bridge.address, cred.RELIEF_VERIFIED)

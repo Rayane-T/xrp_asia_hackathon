@@ -1,9 +1,9 @@
 """Bring a database that already exists up to date, without touching its rows.
 
 A new database gets its whole schema from db/init when its volume is first created. One that
-was created before ground reports existed lacks the field_reports table; this script adds it
-(as the database owner, since the application's own role may not create tables) and gives the
-field agents their signing keys. Safe to run more than once.
+was created before ground reports or the identity provider existed lacks the field_reports and
+kyc_sessions tables; this script adds them (as the database owner, since the application's own
+role may not create tables) and gives the field agents their signing keys. Safe to run more than once.
 
     python scripts/upgrade_db.py
 """
@@ -25,8 +25,8 @@ from app.oracle import intake  # noqa: E402
 from app.rules import engine as rules_engine  # noqa: E402
 from app.secrets_store import KeyStore  # noqa: E402
 
-ADDED = [ROOT / "db" / "init" / "02_field_reports.sql"]
-TABLES = ["field_reports"]
+ADDED = [ROOT / "db" / "init" / "02_field_reports.sql", ROOT / "db" / "init" / "02_kyc_sessions.sql"]
+TABLES = ["field_reports", "kyc_sessions"]
 
 
 def main() -> int:
