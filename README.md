@@ -73,9 +73,14 @@ Beyond the brief:
 - **A watch, not a button**: `app/oracle/watch.py` reads both signals at a fixed interval
   (`WATCH_EVERY_SECONDS`), with the time of each source, and puts a ward to the committee only
   when both are current and both reach the trigger. A ward already in a running typhoon is not
-  attested twice. There is no typhoon in December, so the dashboard can play one: four readings
-  of an approaching typhoon, served to the real parsers in the shape of the agency's and the
-  provider's answers. Only the last one, landfall, is attested.
+  attested twice. There is no typhoon in December, so the dashboard replays a real one:
+  Typhoon Jebi, 4 September 2018, from the agency's best track and the wind Kansai airport
+  reported that morning (public archive of the Iowa Environmental Mesonet), each reading at its
+  real time (`app/oracle/besttrack.py`, `app/oracle/data/jebi_2018/`). Four readings are
+  refused; the fifth, 13:15 in Osaka, is attested. An invented approaching typhoon can also be
+  played, to show a bulletin that is too old being set aside. Where a storm area is not round
+  the rules say which radius places a ward (`oracle.official.JP.asymmetric`: the mean of its
+  two sides, as the agency sizes a cyclone, or the narrow side).
 - **Hazards are rules, not code**: typhoon, flood and heatwave are each defined in `rules.yaml`
   only. The flood is what follows the typhoon in the demo; it has no instrument yet and is
   simulated.
@@ -96,14 +101,14 @@ Beyond the brief:
 
 ## Status
 
-Everything below passes on a local standalone node: 257 automated tests, including the
+Everything below passes on a local standalone node: 259 automated tests, including the
 attacks that must fail, with none skipped (last full run: 10 December 2026, with the typhoon
-scenario, the two signals and the watch). The same day the demo of
+scenario, the two signals, the watch and the replay of Typhoon Jebi). The same day the demo of
 [docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md) was played through the dashboard on that node: the
-watch plays an approaching typhoon and attests it at the fourth reading only, 64 escrows for 25
-households, claim, a flood on two of the same wards (10 households already reached, 8 paid the
-difference, 2 nothing more), live expiry and return, and the ledger-only audit reporting 85
-escrows checked with no finding.
+watch replays Jebi and attests it at the fifth reading only (13:15 in Osaka, tier 1), 50
+escrows for 25 households, claim, a flood on two of the same wards (10 households already
+reached, all paid the difference only), live expiry and return, and the ledger-only audit
+reporting 78 escrows checked with no finding.
 
 The Devnet runs below date from 7 December, when the scenario was still a simulated earthquake.
 They exercised the same vault, Batch, escrow, credential and expiry code. The typhoon scenario
@@ -226,7 +231,8 @@ app/oracle/council_llm.py  the same agents speaking through Claude, when a crede
 app/oracle/simulate.py   fixture readings and fault scenarios
 app/oracle/sources.py    the two signals of a typhoon, and the instrument provider (wellbian): wind and heat
 app/oracle/official.py   the official typhoon bulletin, one adapter per country (Japan: JMA)
-app/oracle/watch.py      the typhoon watch: both signals at a fixed interval, and the played typhoon of the demo
+app/oracle/watch.py      the typhoon watch: both signals at a fixed interval, the replay of Jebi and the played typhoon
+app/oracle/besttrack.py  a past typhoon read from the JMA best track, for the replay (data in app/oracle/data/)
 app/identity/            Credentials (XLS-70) and the verification gate for releasing secrets
 app/offline/packet.py    the claim a phone signs offline (Ticket, no expiry)
 app/offline/sealed.py    end-to-end encryption of claims and receipts across relays

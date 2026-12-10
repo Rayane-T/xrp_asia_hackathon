@@ -34,7 +34,8 @@ donor vault ──▶ one escrow per household per donor ──┬──▶ paid
 1. **Typhoon attested.** Three software agents each read one source and turn it into a 0 to
    100 score per ward. A typhoon needs two signals at the same moment. The first agent reads
    the official bulletin of the country's meteorological agency (Japan: JMA): is a typhoon
-   active, and is the ward inside its storm area, 25 m/s or more. The second reads the wind a
+   active, and is the ward inside its storm area, 25 m/s or more (where that area is not round,
+   the mean of its two radii). The second reads the wind a
    weather data provider (wellbian) measures now: the consensus for the city, held down to the
    record of its airport station, Kansai International for the wards on Osaka Bay. Each signs
    only where its own source reaches the trigger, so a bulletin without wind pays nothing and
