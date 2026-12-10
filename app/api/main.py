@@ -23,6 +23,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
 from app import db, registry, xrpl_client as xc
+from app.api import verify_app
 from app.config import get_settings
 from app.disburse import engine, keeper, pool
 from app.fraud import posthoc, precheck
@@ -37,6 +38,8 @@ WEB = Path(__file__).resolve().parent.parent / "web"
 templates = Jinja2Templates(directory=str(WEB / "templates"))  # autoescape on for .html
 app = FastAPI(title="Disaster relief on XRPL", docs_url=None, redoc_url=None, openapi_url=None)
 app.mount("/static", StaticFiles(directory=str(WEB / "static")), name="static")
+
+app.include_router(verify_app.router)
 
 LAYERS = {"NATIONAL": "DonorNational", "PREFECTURE": "DonorPrefecture", "NGO": "DonorNGO"}
 WALLET_RE = re.compile(r"^r[1-9A-HJ-NP-Za-km-z]{24,34}$")
@@ -75,7 +78,8 @@ async def security_headers(request: Request, call_next):
     if refusal:
         return PlainTextResponse(refusal, status_code=403)
     response = await call_next(request)
-    response.headers["Content-Security-Policy"] = "default-src 'self'; frame-ancestors 'none'"
+    # The identity check page sets its own, wider policy (app/api/verify_app.py).
+    response.headers.setdefault("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'")
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["Referrer-Policy"] = "same-origin"  # "no-referrer" would turn our own forms' Origin into null
     response.headers["Cache-Control"] = "no-store"
