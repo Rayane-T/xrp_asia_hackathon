@@ -146,6 +146,7 @@ dashboard. These pass on the local node only.
 | Keeper, disbursement engine, oracle attestation, credentials, audit | **Confirmed on Devnet** (full demo run) and locally |
 | Review cycle: no change, top up, hold, chained on the ledger | Works locally, also through the dashboard's own routes |
 | Hold council: agents' debate, 3 of 5 signatures, review under the decision, audit | Works locally with the scripted voice (ledger test run on 8 December 2026). The Claude voice has not been run for a hold on a ledger |
+| Need committee: a paragraph per household instead of a category, agents that discuss its need score, band, hash on the ledger | Added on 10 December 2026. The discussion, its checks and the rules pass their unit tests with the scripted voice. Not yet run against a ledger or with the Claude voice; the escrow counts and amounts quoted above date from before it and will differ |
 | Rules engine, three donor layers, caps and windows, overlapping disasters paid once | Works locally (ledger test and dashboard run of 10 December 2026) |
 | Oracle committee, 2 of 3 multisig attestation, three hazards | Works locally. The typhoon needs two signals at once, the JMA bulletin and wellbian's wind: the logic and the watch are tested locally with answers in the shape of both services. wellbian was read for real on a calm day. JMA's list of active typhoons was read for real and was empty; the format of the bulletin of an active typhoon was checked against the code of JMA's own page, but no real bulletin has ever been parsed. The typhoon and the flood of the demo are simulated |
 | Fraud pre-check, Credentials, release gate | Works locally; the ID check is simulated |
@@ -186,6 +187,11 @@ Keep the tests and the demo on different ledgers. The ledger tests use their own
 purpose. On accounts that the tests have used, `scripts/audit.py` therefore reports hundreds of
 findings, all of them true. For a demo that ends on a clean audit: a fresh local node, or a new
 `.env` and keystore with a new bootstrap on Devnet, and no `pytest` after that.
+
+A database created before the need committee existed still files each household under a
+one-word category. `.venv/bin/python scripts/upgrade_db.py` replaces it by the paragraph on its
+situation and adds the committee's table; `.venv/bin/python scripts/assess.py` then sits the
+committee (bootstrap does it too).
 
 A database created before 10 December 2026 holds the wards of the earlier scenario. Bootstrap
 stops and says so; recreate it with `docker compose down -v && docker compose up -d db`, then
@@ -259,6 +265,9 @@ app/xrpl_client.py       submit-and-wait, result checking, memos
 app/conditions.py        PREIMAGE-SHA-256 conditions
 app/secrets_store.py     encrypted keystore (seeds) and preimage encryption
 app/rules/engine.py      pure allocate(household, zone_score, rules, what it already holds)
+app/needs/committee.py   the need committee: agents discuss a household's paragraph, quotes checked, score held in a band
+app/needs/committee_llm.py  the same agents speaking through Claude, when a credential is set
+app/needs/assess.py      runs the committee, stores the discussion, anchors its hash on the ledger
 app/disburse/pool.py     Single Asset Vault pool, direct fallback
 app/disburse/escrow.py   token escrows: create, finish, cancel, lookup
 app/disburse/batch.py    Batch of withdraw + escrows, as atomic as the node allows
@@ -289,9 +298,9 @@ app/identity/kyc.py      identity provider (Sumsub): signed API calls, sessions,
 app/api/verify_app.py    routes of the identity check page; the only page with a wider Content-Security-Policy
 verify-app/              React source of the identity check page (built into app/web/static/verify/)
 app/web/                 templates and static files (no third-party script outside the identity check page)
-app/registry.py          synthetic households and the six wards (Osaka Bay, Tokyo Bay)
-db/init/                 schema, field reports and identity check tables, and the least-privilege application role
-scripts/                 init_env, check_amendments, verify_vault, bootstrap, demo_flow, audit
+app/registry.py          synthetic households, the paragraph on each one's situation, and the six wards (Osaka Bay, Tokyo Bay)
+db/init/                 schema, field reports, identity check and need assessments tables, and the least-privilege application role
+scripts/                 init_env, check_amendments, verify_vault, bootstrap, assess, demo_flow, audit
 docs/NOTE.md             assumptions, threat model, conditions for real deployment
 dev/                     local xrpld config, ledger closer, pre-commit secret scan
 ```
