@@ -22,6 +22,10 @@ they are answers shaped like the ones the agency and wellbian serve, given to th
 through a local transport, so everything from the parsing on is the real code. A disaster
 attested from them is marked simulated, on the ledger too.
 
+The demo can also replay a real one: `replay_jebi` reads Typhoon Jebi of 4 September 2018 from
+the agency's best track and the wind Kansai airport reported that morning (app/oracle/besttrack.py),
+at the times they were made.
+
 Run it: set WATCH_EVERY_SECONDS in .env (not below `oracle.watch.min_seconds`). Without it the
 watch only runs when asked from the dashboard.
 """
@@ -40,7 +44,7 @@ import httpx
 
 from app import db
 from app.config import get_settings
-from app.oracle import fusion, official, review, sources
+from app.oracle import besttrack, fusion, official, review, sources
 from app.rules import engine as rules_engine
 
 log = logging.getLogger("watch")
@@ -122,7 +126,8 @@ def _attest_and_pay(disaster_id: str, hazard_name: str, readings: Mapping[str, M
 def tick(rules: Mapping[str, Any], client: Optional[httpx.Client] = None,
          official_client: Optional[httpx.Client] = None, now: Optional[float] = None, simulated: bool = False,
          label: str = "", attest: Optional[Attest] = None,
-         running: Optional[Callable[[str, Mapping[str, Any]], Mapping[str, str]]] = None) -> Dict[str, Any]:
+         running: Optional[Callable[[str, Mapping[str, Any]], Mapping[str, str]]] = None,
+         official_feed: Optional[official.Feed] = None) -> Dict[str, Any]:
     """One reading of the two signals, and what came of it. Never raises: a watch that stops
     at the first provider error would miss the typhoon."""
     now = time.time() if now is None else float(now)
@@ -131,7 +136,7 @@ def tick(rules: Mapping[str, Any], client: Optional[httpx.Client] = None,
                              "disaster": "", "outcome": ""}
     with _lock:
         try:
-            read = sources.evidence(name, sorted(sources.coverage(rules)), rules, client, official_client, now)
+            read = sources.evidence(name, sorted(sources.coverage(rules)), rules, client, official_client, now, official_feed)
             check["notes"] = read["notes"]
             skip = dict((running or running_zones)(name, rules))
             go, why = decide(read["readings"], skip)
@@ -199,13 +204,41 @@ def _centre(km: float) -> Tuple[float, float]:
     return round(lat, 2), round(BAY[1] + km * math.sin(bearing) / (111.2 * math.cos(math.radians(lat))), 2)
 
 
+def _wellbian(wind: float, day_max: float, now: float) -> httpx.Client:
+    """A transport that answers like wellbian: `wind` in Osaka now, `day_max` the strongest of
+    the day at its station. Any other city is calm."""
+    as_of = datetime.fromtimestamp(now - 120, timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+    today = datetime.fromtimestamp(now + 9 * 3600, timezone.utc).strftime("%Y-%m-%d")  # the station's day is local
+
+    def provider(request: httpx.Request) -> httpx.Response:
+        path, city = request.url.path, request.url.params.get("city", "")
+        here = float(wind) if city == "osaka" else 4.0
+        if path == "/api/v1/index":
+            return httpx.Response(200, json={"runId": "run_simulated", "asOf": as_of, "cities": [
+                {"city": city, "index": {"temp": 24.0, "humi": 90, "wind": here, "precip": 0}}]})
+        if path == "/api/v1/sub/live":
+            return httpx.Response(200, json={"asOf": as_of, "verdictOracle": {"verdict": "verified"},
+                                             "index": {"runId": "run_simulated", "values": {"temp": 24.0, "humi": 90, "wind": here}}})
+        if path == "/api/v1/agent/oracle":
+            return httpx.Response(200, json={"asOf": as_of, "verdict": "verified",
+                                             "index": {"temp": 24.0, "humi": 90, "wind": here}})
+        if path.startswith("/api/v1/station/"):
+            parts = path.split("/")[4:]
+            if len(parts) == 1:
+                return httpx.Response(200, json={"station": {"icao": parts[0]}, "stationToday": today})
+            top = float(day_max) if parts[0] == "RJBB" else 6.0
+            return httpx.Response(200, json={"date": parts[1], "revision": "simulated", "values": {
+                "tmax": 26, "humidityMean": 88, "windMean": top / 2, "windMax": top}})
+        return httpx.Response(404, json={})
+
+    return httpx.Client(base_url="https://wellbian.simulated", transport=httpx.MockTransport(provider))
+
+
 def simulated_clients(step: Mapping[str, Any], now: float) -> Tuple[httpx.Client, httpx.Client]:
     """Transports that answer like wellbian and like the JMA for one step of the simulated
     typhoon. Only Osaka is under it: any other city is calm."""
     lat, lon = _centre(float(step["km"]))
     issued = datetime.fromtimestamp(now - float(step["age"]) * 60, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    as_of = datetime.fromtimestamp(now - 120, timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
-    today = datetime.fromtimestamp(now + 9 * 3600, timezone.utc).strftime("%Y-%m-%d")  # the station's day is local
 
     def agency(request: httpx.Request) -> httpx.Response:
         if request.url.path.endswith("/targetTc.json"):
@@ -219,28 +252,7 @@ def simulated_clients(step: Mapping[str, Any], now: float) -> Tuple[httpx.Client
                  "galeWarning": [{"range": {"km": str(SIM_STORM["gale_km"])}}]}])
         return httpx.Response(404, json={})
 
-    def provider(request: httpx.Request) -> httpx.Response:
-        path, city = request.url.path, request.url.params.get("city", "")
-        wind = float(step["wind"]) if city == "osaka" else 4.0
-        if path == "/api/v1/index":
-            return httpx.Response(200, json={"runId": "run_simulated", "asOf": as_of, "cities": [
-                {"city": city, "index": {"temp": 24.0, "humi": 90, "wind": wind, "precip": 0}}]})
-        if path == "/api/v1/sub/live":
-            return httpx.Response(200, json={"asOf": as_of, "verdictOracle": {"verdict": "verified"},
-                                             "index": {"runId": "run_simulated", "values": {"temp": 24.0, "humi": 90, "wind": wind}}})
-        if path == "/api/v1/agent/oracle":
-            return httpx.Response(200, json={"asOf": as_of, "verdict": "verified",
-                                             "index": {"temp": 24.0, "humi": 90, "wind": wind}})
-        if path.startswith("/api/v1/station/"):
-            parts = path.split("/")[4:]
-            if len(parts) == 1:
-                return httpx.Response(200, json={"station": {"icao": parts[0]}, "stationToday": today})
-            gust = float(step["wind"]) + 3 if parts[0] == "RJBB" else 6.0   # the day's strongest at the station
-            return httpx.Response(200, json={"date": parts[1], "revision": "simulated", "values": {
-                "tmax": 26, "humidityMean": 88, "windMean": gust / 2, "windMax": gust}})
-        return httpx.Response(404, json={})
-
-    return (httpx.Client(base_url="https://wellbian.simulated", transport=httpx.MockTransport(provider)),
+    return (_wellbian(float(step["wind"]), float(step["wind"]) + 3, now),
             httpx.Client(base_url="https://jma.simulated", transport=httpx.MockTransport(agency)))
 
 
@@ -258,5 +270,31 @@ def play(rules: Mapping[str, Any], pause: float = 6.0, attest: Optional[Attest] 
             client.close()
             official_client.close()
         if number < len(STEPS):
+            time.sleep(pause)
+    return out
+
+
+def replay_jebi(rules: Mapping[str, Any], pause: float = 6.0, attest: Optional[Attest] = None,
+                running: Optional[Callable[[str, Mapping[str, Any]], Mapping[str, str]]] = None) -> List[Dict[str, Any]]:
+    """Replay Typhoon Jebi, 4 September 2018, through the watch: one reading at each wind report
+    of Kansai airport, the clock set to that report's time. The official signal is the latest
+    analysis of the agency's best track at that time; the wind is the airport's, served in
+    wellbian's shape. Staleness is judged at the time of the reading, as it would have been."""
+    track, reports = besttrack.jebi()
+    known = besttrack.feed(track)
+    out, top = [], 0.0
+    for number, (at, wind, _gust) in enumerate(reports, 1):
+        top = max(top, wind)
+        local = datetime.fromtimestamp(at + 9 * 3600, timezone.utc).strftime("%-d %b %Y %H:%M")
+        client = _wellbian(wind, top, at)
+        try:
+            check = tick(rules, client, None, at, simulated=True,
+                         label=f"{number}/{len(reports)} Jebi, {local} in Osaka: Kansai airport reports {wind:g} m/s",
+                         attest=attest, running=running, official_feed=known)
+        finally:
+            client.close()
+        check["replayed"], check["at"] = at, int(time.time())  # shown at the time it was played
+        out.append(check)
+        if number < len(reports):
             time.sleep(pause)
     return out

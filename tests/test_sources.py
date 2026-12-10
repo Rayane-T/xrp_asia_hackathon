@@ -198,7 +198,7 @@ def test_the_agency_is_read_through_its_adapter_and_an_unreadable_bulletin_is_re
         200, json=[{"tropicalCyclone": "TC2621"}] if r.url.path.endswith("targetTc.json") else [{"part": {"en": "Analysis"}}])))
     with pytest.raises(official.OfficialNotReady, match="could not be read"):
         official.jma(broken)
-    assert official.config(RULES) == {"JP": {"source": "jma", "max_age_minutes": 200}} and official.country_of(ZONE) == "JP"
+    assert official.config(RULES) == {"JP": {"source": "jma", "max_age_minutes": 200, "asymmetric": "mean"}} and official.country_of(ZONE) == "JP"
     with pytest.raises(official.OfficialNotReady, match="no official source"):
         official.read("PH", RULES, agency(), NOW)
 
@@ -271,3 +271,20 @@ def test_the_current_state_is_the_block_the_agency_marks_with_zero_advanced_hour
     assert b.issued_at == int(datetime(2026, 12, 10, 1, 0, tzinfo=timezone.utc).timestamp())   # 10:00 in Japan
     assert official._jma_bulletin("TC2621", [parts[0], parts[1], parts[3]]) is None   # forecasts only: no current state
     assert official._time("2026-12-10T10:00:00") is None                              # no zone and no key: not read
+
+
+def test_a_past_typhoon_is_read_from_the_agency_track_as_it_was_known_at_the_time():
+    from app.oracle import besttrack
+    track, reports = besttrack.jebi()
+    assert len(track) == 13 and reports[0][1] == 5.7 and reports[-1] == (1536035400, 41.2, 50.9)
+    landfall = next(b for b in track if b.issued_at == 1536033600)       # 4 September 2018, 04:00 UTC
+    assert (landfall.storm_id, landfall.name, landfall.lat, landfall.lon, landfall.max_wind) == ("1821", "JEBI", 34.3, 134.8, 43.7)
+    assert (landfall.storm_radius_km, landfall.storm_wide_km, landfall.gale_radius_km, landfall.gale_wide_km) == (74.1, 185.2, 222.2, 555.6)
+    known = besttrack.feed(track)
+    assert known(1536033600 + 899) == [landfall] and known(track[0].issued_at - 1) == []   # never a later analysis
+    # a cyclone that is not round: the rules choose between its short side and the mean of its two sides
+    assert landfall.radii("narrow") == (74.1, 222.2) and landfall.radii("mean") == pytest.approx((129.65, 388.9))
+    at = (34.65, 135.46)                                                 # Osaka Bay, about 72 km from that centre
+    assert official.local_wind(landfall, *at, "mean") > 30 > official.local_wind(landfall, *at, "narrow") >= 25
+    far = (34.3, 136.2)                                                  # about 129 km east: inside the mean radius only
+    assert official.local_wind(landfall, *far, "mean") >= 25 > official.local_wind(landfall, *far, "narrow")

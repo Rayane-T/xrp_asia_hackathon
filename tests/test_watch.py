@@ -61,3 +61,20 @@ def test_the_watch_runs_only_when_switched_on_and_never_faster_than_the_rules_al
     assert watch.interval(RULES) == RULES["oracle"]["watch"]["min_seconds"] == 60
     monkeypatch.setenv("WATCH_EVERY_SECONDS", "600")
     assert watch.interval(RULES) == 600
+
+
+def test_jebi_is_attested_at_the_first_reading_where_the_airport_wind_joins_the_agency_track(monkeypatch):
+    monkeypatch.delenv("WELLBIAN_API_KEY", raising=False)
+    sent = []
+    running = lambda hazard, rules: {z: sent[0]["id"] for z in BAY} if sent else {}
+    checks = watch.replay_jebi(RULES, pause=0, attest=recorder(sent), running=running)
+    ward = [c["zones"]["JP-27-104"] for c in checks]
+    assert [z["measured"] for z in ward] == [5.7, 13.9, 19.5, 23.7, 29.3, 41.2]       # Kansai airport, m/s
+    assert [z["verdict"] for z in ward[:2]] == ["no typhoon"] * 2                      # 09:00 and 11:00 in Osaka
+    assert all("wind is not there yet" in z["verdict"] for z in ward[2:4])             # 12:00 and 13:00: inside the track's storm area
+    assert ward[4]["verdict"] == "typhoon here now" and "already in" in ward[5]["verdict"]
+    assert [bool(c["disaster"]) for c in checks] == [False, False, False, False, True, False]
+    [attestation] = sent
+    assert attestation["simulated"] and set(attestation["readings"]["primary"]) == set(BAY)   # the five bay wards, not Tokyo
+    assert "jma best track 1821 JEBI, analysis of 2018-09-04T04:00Z" in attestation["basis"]["primary"]["bulletins"]["JP-27-104"]
+    assert "13:15" in checks[4]["label"] and checks[4]["replayed"] == 1536034500 and abs(checks[4]["at"] - time.time()) < 60

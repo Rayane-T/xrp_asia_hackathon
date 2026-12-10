@@ -207,7 +207,7 @@ def _stamp(seconds: float) -> str:
 
 def evidence(hazard: str, zones: Iterable[str], rules: Mapping[str, Any],
              client: Optional[httpx.Client] = None, official_client: Optional[httpx.Client] = None,
-             now: Optional[float] = None) -> Dict[str, Any]:
+             now: Optional[float] = None, official_feed: Optional[official.Feed] = None) -> Dict[str, Any]:
     """Read the outside sources now for these zones.
 
     Returns {'readings', 'basis', 'notes', 'detail', 'at'}: the sub-scores of the two roles, for
@@ -310,7 +310,7 @@ def evidence(hazard: str, zones: Iterable[str], rules: Mapping[str, Any],
             country = official.country_of(zone)
             if country not in in_force:
                 try:
-                    in_force[country], set_aside = official.read(country, rules, official_client, now)
+                    in_force[country], set_aside = official.read(country, rules, official_client, now, official_feed)
                     for text in set_aside:
                         note(text)
                     if set_aside and not in_force[country]:
@@ -326,7 +326,7 @@ def evidence(hazard: str, zones: Iterable[str], rules: Mapping[str, Any],
             if at is None:
                 note(f"{zone} has no position in the rules: it cannot be placed in a bulletin")
                 continue
-            wind, bulletin = official.strongest(in_force[country], *at)
+            wind, bulletin = official.strongest(in_force[country], *at, official.config(rules)[country]["asymmetric"])
             readings["primary"][zone] = fusion.measure_subscore(hazard, wind, rules)
             basis["primary"]["values"][zone] = wind
             basis["primary"]["bulletins"][zone] = bulletin.describe(*at) if bulletin else (
@@ -339,9 +339,10 @@ def evidence(hazard: str, zones: Iterable[str], rules: Mapping[str, Any],
 
 def instrument_evidence(hazard: str, zones: Iterable[str], rules: Mapping[str, Any],
                         client: Optional[httpx.Client] = None, official_client: Optional[httpx.Client] = None,
-                        now: Optional[float] = None) -> Tuple[Readings, Dict[str, Dict[str, Any]]]:
+                        now: Optional[float] = None,
+                        official_feed: Optional[official.Feed] = None) -> Tuple[Readings, Dict[str, Dict[str, Any]]]:
     """(readings, basis) of `evidence`: what attest.attest() takes."""
-    out = evidence(hazard, zones, rules, client, official_client, now)
+    out = evidence(hazard, zones, rules, client, official_client, now, official_feed)
     return out["readings"], out["basis"]
 
 

@@ -305,13 +305,16 @@ async def live_disaster(request: Request):
 _watch_busy = threading.Lock()
 
 
-def _watch_job(simulated: bool) -> None:
-    """One reading of the typhoon watch asked from the dashboard, or the played typhoon."""
+def _watch_job(mode: str) -> None:
+    """One reading of the typhoon watch asked from the dashboard ('live'), the invented typhoon
+    ('simulated') or the replay of Typhoon Jebi ('jebi')."""
     if not _watch_busy.acquire(blocking=False):
         return  # a reading is already running: a second one would only repeat it
     try:
         rules = rules_engine.load_rules(get_settings().rules_path)
-        if simulated:
+        if mode == "jebi":
+            watch.replay_jebi(rules)
+        elif mode == "simulated":
             watch.play(rules)
         else:
             watch.tick(rules)
@@ -328,7 +331,7 @@ def watch_check():
     _demo_only()  # the dashboard has no login: its actions exist only in a demo
     if not sources.configured():
         raise HTTPException(status_code=409, detail="the provider is not configured")
-    threading.Thread(target=_watch_job, args=(False,), daemon=True).start()
+    threading.Thread(target=_watch_job, args=("live",), daemon=True).start()
     return RedirectResponse("/coordinator", status_code=303)
 
 
@@ -336,7 +339,16 @@ def watch_check():
 def watch_simulate():
     """Play an approaching typhoon through the watch: four readings, the real path at landfall."""
     _demo_only()
-    threading.Thread(target=_watch_job, args=(True,), daemon=True).start()
+    threading.Thread(target=_watch_job, args=("simulated",), daemon=True).start()
+    return RedirectResponse("/coordinator", status_code=303)
+
+
+@app.post("/watch/replay")
+def watch_replay():
+    """Replay Typhoon Jebi (4 September 2018) through the watch: the agency's best track and the
+    wind Kansai airport reported, reading by reading, the real path when both agree."""
+    _demo_only()
+    threading.Thread(target=_watch_job, args=("jebi",), daemon=True).start()
     return RedirectResponse("/coordinator", status_code=303)
 
 

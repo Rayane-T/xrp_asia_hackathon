@@ -27,6 +27,7 @@ def test_simulation_and_review_routes_do_not_exist_outside_demo_mode(client, mon
     assert client.post("/sim/disaster/TY-SIM-1796600000/reports", data={"reports": "worse"}).status_code == 404
     assert client.post("/council/TY-SIM-1796600000/sign", data={"party": "NGO", "outcome": "approve"}).status_code == 404
     assert client.post("/watch/simulate").status_code == 404 and client.post("/watch/check").status_code == 404
+    assert client.post("/watch/replay").status_code == 404
 
 
 def test_the_watch_reads_for_real_only_when_the_provider_is_configured(client, monkeypatch):
@@ -34,15 +35,15 @@ def test_the_watch_reads_for_real_only_when_the_provider_is_configured(client, m
     monkeypatch.delenv("WELLBIAN_API_URL", raising=False)
     assert client.post("/watch/check").status_code == 409
     started = []
-    monkeypatch.setattr(main, "_watch_job", lambda simulated: started.append(simulated))
-    assert client.post("/watch/simulate").status_code == 303
+    monkeypatch.setattr(main, "_watch_job", lambda mode: started.append(mode))
+    assert client.post("/watch/simulate").status_code == 303 and client.post("/watch/replay").status_code == 303
     monkeypatch.setenv("WELLBIAN_API_URL", "https://wellbian.test")
     assert client.post("/watch/check").status_code == 303
     for _ in range(50):
-        if len(started) == 2:
+        if len(started) == 3:
             break
         __import__("time").sleep(0.02)
-    assert sorted(started) == [False, True]
+    assert sorted(started) == ["jebi", "live", "simulated"]
 
 
 def test_simulation_rejects_malformed_zone_and_level(client, monkeypatch):

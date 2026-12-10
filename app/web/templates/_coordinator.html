@@ -10,6 +10,7 @@
   <p class="muted">A typhoon is paid only when, in one reading, the official bulletin puts the ward inside the storm area ({{ watch_sources }}) and wellbian measures that wind there now (consensus at most {{ watch_max_age }} min old, held down to the station's record). One signal alone pays nothing, and a source that is too old is not read.
   {% if watch_every %}The watch reads every {{ watch_every }} seconds.{% else %}The watch is not running by itself: set WATCH_EVERY_SECONDS in .env.{% endif %}</p>
   {% if demo %}<p>
+    <form method="post" action="/watch/replay" class="inline"><button type="submit">Replay Typhoon Jebi (2018)</button> <span class="sim">replay of real records</span></form>
     <form method="post" action="/watch/simulate" class="inline"><button type="submit">Play an approaching typhoon</button> <span class="sim">simulation</span></form>
     {% if watch_live %}<form method="post" action="/watch/check" class="inline"><button type="submit">Read both sources now</button></form>{% endif %}
   </p>{% endif %}

@@ -15,7 +15,10 @@ shape the rest of the system knows; adding a country is one function here and on
 
     oracle:
       official:
-        JP: {source: jma, max_age_minutes: 200}
+        JP: {source: jma, max_age_minutes: 200, asymmetric: mean}
+
+`asymmetric` says which radius places a ward when the agency gives two for a cyclone that is
+not round: `narrow` (the default, the short side) or `mean` (the average of the two).
 
 A zone belongs to the country its code starts with (JP-27-104 is in JP). A zone whose country
 has no adapter gets no official reading: its agent abstains, and nothing is paid from
@@ -61,15 +64,28 @@ class Bulletin:
     lat: float
     lon: float
     max_wind: float         # m/s, maximum sustained wind near the centre
-    storm_radius_km: float  # 25 m/s or more inside; 0 when the cyclone has no storm area
-    gale_radius_km: float   # 15 m/s or more inside; 0 when it has none
+    storm_radius_km: float  # 25 m/s or more inside, on the narrow side; 0 when the cyclone has no storm area
+    gale_radius_km: float   # 15 m/s or more inside, on the narrow side; 0 when it has none
+    storm_wide_km: float = 0.0  # the same two areas on their wide side, when the cyclone is not round;
+    gale_wide_km: float = 0.0   # 0 means the agency gave one radius only
+
+    def radii(self, asymmetric: str = "narrow") -> Tuple[float, float]:
+        """(storm, gale) radius used to place a ward. 'narrow': the short side, a ward counts
+        only where the area reaches in every direction. 'mean': the average of the two sides,
+        which is how the agency itself sizes a cyclone that is not round."""
+        storm_wide, gale_wide = self.storm_wide_km or self.storm_radius_km, self.gale_wide_km or self.gale_radius_km
+        if asymmetric == "mean":
+            return (self.storm_radius_km + storm_wide) / 2, (self.gale_radius_km + gale_wide) / 2
+        return self.storm_radius_km, self.gale_radius_km
 
     def describe(self, lat: float, lon: float) -> str:
         """One line for the signed basis: which bulletin, from when, and how far."""
         issued = datetime.fromtimestamp(self.issued_at, timezone.utc).strftime("%Y-%m-%dT%H:%MZ")
+        span = lambda narrow, wide: f"{narrow:g} km" if not wide or wide == narrow else f"{narrow:g} to {wide:g} km"
         return (f"{self.source} {self.storm_id} {self.name}".strip() + f", analysis of {issued}, centre "
                 f"{self.lat:.1f}N {self.lon:.1f}E at {distance_km(self.lat, self.lon, lat, lon):.0f} km, "
-                f"{self.max_wind:g} m/s, storm area {self.storm_radius_km:g} km, gale area {self.gale_radius_km:g} km")
+                f"{self.max_wind:g} m/s, storm area {span(self.storm_radius_km, self.storm_wide_km)}, "
+                f"gale area {span(self.gale_radius_km, self.gale_wide_km)}")
 
 
 def distance_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
@@ -79,14 +95,14 @@ def distance_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
     return 2 * 6371.0 * math.asin(math.sqrt(a))
 
 
-def local_wind(bulletin: Bulletin, lat: float, lon: float) -> float:
+def local_wind(bulletin: Bulletin, lat: float, lon: float, asymmetric: str = "narrow") -> float:
     """What the bulletin says about the sustained wind at a place, in m/s. An estimate from the
     two radii the agency publishes, not a measurement: the maximum at the centre, 25 m/s at the
     edge of the storm area, 15 m/s at the edge of the gale area, linear in between, and nothing
     outside. The instruments say what the wind really is; this says whether the place is inside
     the typhoon."""
     d = distance_km(bulletin.lat, bulletin.lon, lat, lon)
-    storm, gale = bulletin.storm_radius_km, bulletin.gale_radius_km
+    storm, gale = bulletin.radii(asymmetric)
     if storm > 0 and d <= storm:
         return round(STORM_WIND + (max(bulletin.max_wind, STORM_WIND) - STORM_WIND) * (1 - d / storm), 1)
     if gale > storm and d <= gale:
@@ -203,7 +219,8 @@ def _jma_bulletin(storm_id: str, parts: Any) -> Optional[Bulletin]:
     if lat is None or lon is None or issued is None or max_wind is None:
         return None
     return Bulletin("jma", storm_id, name, issued, lat, lon, max_wind,
-                    min(storm) if storm else 0.0, min(gale) if gale else 0.0)
+                    min(storm) if storm else 0.0, min(gale) if gale else 0.0,
+                    max(storm) if storm else 0.0, max(gale) if gale else 0.0)
 
 
 def jma(client: Optional[httpx.Client] = None) -> List[Bulletin]:
@@ -236,7 +253,8 @@ ADAPTERS: Dict[str, Callable[[Optional[httpx.Client]], List[Bulletin]]] = {"jma"
 def config(rules: Mapping[str, Any]) -> Dict[str, Dict[str, Any]]:
     """country -> {'source', 'max_age_minutes'} for the countries that have an official source."""
     declared = rules.get("oracle", {}).get("official", {}) or {}
-    return {str(country): {"source": str(cfg["source"]), "max_age_minutes": int(cfg["max_age_minutes"])}
+    return {str(country): {"source": str(cfg["source"]), "max_age_minutes": int(cfg["max_age_minutes"]),
+                           "asymmetric": "mean" if cfg.get("asymmetric") == "mean" else "narrow"}
             for country, cfg in declared.items() if str(cfg.get("source")) in ADAPTERS}
 
 
@@ -244,8 +262,11 @@ def country_of(zone: str) -> str:
     return zone.split("-", 1)[0]
 
 
+Feed = Callable[[float], List[Bulletin]]   # the bulletins known at a given time: a replay of the agency's archive
+
+
 def read(country: str, rules: Mapping[str, Any], client: Optional[httpx.Client] = None,
-         now: Optional[float] = None) -> Tuple[List[Bulletin], List[str]]:
+         now: Optional[float] = None, feed: Optional[Feed] = None) -> Tuple[List[Bulletin], List[str]]:
     """The bulletins in force for a country now, and what was set aside and why. A bulletin
     older than the country's `max_age_minutes` is not in force: it describes where the typhoon
     was, not where it is."""
@@ -255,7 +276,7 @@ def read(country: str, rules: Mapping[str, Any], client: Optional[httpx.Client] 
     limit = cfg["max_age_minutes"] * 60
     now = time.time() if now is None else now
     fresh, notes = [], []
-    for bulletin in ADAPTERS[cfg["source"]](client):
+    for bulletin in (feed(now) if feed is not None else ADAPTERS[cfg["source"]](client)):
         age = now - bulletin.issued_at
         if age > limit:
             notes.append(f"{bulletin.storm_id}: analysis {age / 60:.0f} minutes old, more than the "
@@ -267,11 +288,12 @@ def read(country: str, rules: Mapping[str, Any], client: Optional[httpx.Client] 
     return fresh, notes
 
 
-def strongest(bulletins: Iterable[Bulletin], lat: float, lon: float) -> Tuple[float, Optional[Bulletin]]:
+def strongest(bulletins: Iterable[Bulletin], lat: float, lon: float,
+              asymmetric: str = "narrow") -> Tuple[float, Optional[Bulletin]]:
     """The highest local wind any bulletin gives a place, and the bulletin that gives it."""
     best: Tuple[float, Optional[Bulletin]] = (0.0, None)
     for bulletin in bulletins:
-        wind = local_wind(bulletin, lat, lon)
+        wind = local_wind(bulletin, lat, lon, asymmetric)
         if wind > best[0]:
             best = (wind, bulletin)
     return best
