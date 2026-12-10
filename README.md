@@ -113,15 +113,22 @@ Beyond the brief:
 
 ## Status
 
-Everything below passes on a local standalone node: 263 automated tests, including the
-attacks that must fail, with none skipped (last full run: 10 December 2026, with the typhoon
-scenario, the two signals, the watch, the replay of Typhoon Jebi and the early review). The same day the demo of
-[docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md) was played through the dashboard on that node: the
-watch replays Jebi, attests it at the fifth reading (13:15 in Osaka, tier 1, 50 escrows) and
-raises it to tier 2 at the sixth (64 more), 114 escrows for 25 households, claim, a flood on
-two of the same wards (10 households already reached, 8 paid the difference, 2 nothing more),
-live expiry and return, and the ledger-only audit reporting 135
-escrows checked with no finding.
+Everything below passes on a local standalone node. The suite has 326 automated tests,
+including the attacks that must fail. Last full run: 10 December 2026, with the typhoon scenario,
+the two signals, the watch, the replay of Typhoon Jebi, the early review, the need committee and
+the open pool. With `tests/test_gifts_db.py` left out, 319 passed and none was skipped. All at
+once, 312 passed and 14 did not: that file fills the shared database with gifts and escrows that
+have no ledger behind them, and it and the ledger tests then disturb each other. It is a defect
+of those tests' isolation, not yet corrected (see section 12 of [docs/NOTE.md](docs/NOTE.md)).
+
+The same day the demo of [docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md) was played through the
+dashboard on a fresh node, with the need committee in its scripted voice: the watch replays
+Jebi, attests it at the fifth reading (13:15 in Osaka, tier 1, 50 escrows, 27,347.25 locked) and
+raises it to tier 2 at the sixth (61 more, 11 of them from the NGO), 111 escrows and 47,053.37
+for 25 households, a claim refused with a wrong identity then 1,875 released to household 1, a
+flood on two of the same wards (19 escrows, 10 households already reached, 8 paid the
+difference, 2 nothing more), live expiry and return of the 125 unclaimed escrows, and the
+ledger-only audit reporting 130 escrows checked with no finding.
 
 The Devnet runs below date from 7 December, when the scenario was still a simulated earthquake.
 They exercised the same vault, Batch, escrow, credential and expiry code. The typhoon scenario
@@ -153,9 +160,9 @@ dashboard. These pass on the local node only.
 | Keeper, disbursement engine, oracle attestation, credentials, audit | **Confirmed on Devnet** (full demo run) and locally |
 | Review cycle: no change, top up, hold, chained on the ledger | Works locally, also through the dashboard's own routes |
 | Hold council: agents' debate, 3 of 5 signatures, review under the decision, audit | Works locally with the scripted voice (ledger test run on 8 December 2026). The Claude voice has not been run for a hold on a ledger |
-| Need committee: a paragraph per household instead of a category, agents that discuss its need score, band, hash on the ledger | Added on 10 December 2026. The discussion, its checks and the rules pass their unit tests with the scripted voice. Not yet run against a ledger or with the Claude voice; the escrow counts and amounts quoted above date from before it and will differ |
+| Need committee: a paragraph per household instead of a category, agents that discuss its need score, band, hash on the ledger | Works locally with the scripted voice: the bootstrap, the demo and the audit of 10 December 2026 ran on a local node with the 35 households discussed by it, and the amounts quoted above are the ones it gives. On Devnet the 35 scripted discussions were anchored (transaction 264CC481923995B1C732C5312890FFBF181BE045C9CB4EF031BA0D2E5C4099D0), and households 6 and 8 were then discussed through Claude (`claude-opus-5-5`) and anchored: 55.5 for household 6 where the scripted voice gives 65, 50 for household 8 where it gives 58 (transaction 96E4BCD99D67ED073E7206BB381F8A5E6273F25C66B2615EEC56180942AD9E7A for the latter). Not run: a disaster paid on Devnet since the committee exists, and the demo with the Claude voice, where the amounts of the households it discussed differ from those quoted |
 | Rules engine, three donor layers, caps and windows, overlapping disasters paid once | Works locally (ledger test and dashboard run of 10 December 2026) |
-| Gifts from private people, funds added by a donor at any time | **Confirmed on Devnet** on 10 December 2026 with the real rules file: a gift of 300 for one ward, deposited, shared as 5 escrows, one claimed, four returned to the community layer at expiry, funds added to a donor's layer, audit checks G and E clean (`tests/test_gifts_ledger.py`). The split, the cap, open gifts, the routes and the audit are also tested with a stand-in for the ledger. Not run on the local node; an open gift shared at the next disaster was not run on a ledger |
+| Gifts from private people, funds added by a donor at any time | **Confirmed on Devnet** on 10 December 2026 with the real rules file: a gift of 300 for one ward, deposited, shared as 5 escrows, one claimed, four returned to the community layer at expiry, funds added to a donor's layer, audit checks G and E clean (`tests/test_gifts_ledger.py`). The split, the cap, open gifts, the routes and the audit are also tested with a stand-in for the ledger. `tests/test_gifts_ledger.py` also passed on the local node on 10 December 2026 with the short windows of the tests; an open gift shared at the next disaster was not run on a ledger |
 | Oracle committee, 2 of 3 multisig attestation, three hazards | Works locally. The typhoon needs two signals at once, the JMA bulletin and wellbian's wind: the logic and the watch are tested locally with answers in the shape of both services. wellbian was read for real on a calm day. JMA's list of active typhoons was read for real and was empty; the format of the bulletin of an active typhoon was checked against the code of JMA's own page, but no real bulletin has ever been parsed. The typhoon and the flood of the demo are simulated |
 | Fraud pre-check, Credentials, release gate | Works locally; the ID check is simulated |
 | Offline claim, two-tier mesh, sealing, receipts, revocation | Works locally; both radios are simulated |
