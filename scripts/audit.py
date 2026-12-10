@@ -24,6 +24,10 @@ operator followed the published rules:
   D. the expiry (CancelAfter) matches the layer's published window;
   E. no token left a donor account by any road other than an escrow or the pool vault
      (direct payments, offers, checks, another vault: all flagged);
+  G. the community layer, funded by private people, locked no more than it was given;
+     each of its escrows is for a household of a ward an attested disaster paid; an escrow
+     that cites a gift goes where the gift said, and the escrows of one gift never add up
+     to more than it; one household never holds more than the cap of gifts for one disaster;
   R. the attestation was made under the same version of the rules as the file given;
   S. the reviews of each disaster form one chain back to its first attestation: every
      review follows the one before, no sooner than the published rhythm, before the
@@ -332,6 +336,135 @@ def check_chain(attestations: Dict[str, Dict[str, Any]], rules: Dict[str, Any], 
 
 
 # ------------------------------------------------------------------ the audit
+def outflow_problem(tx: Dict[str, Any], issuer: str, addresses: Dict[str, Any]) -> str:
+    """Check E: why a transaction sent by a layer account is not part of the relief flow, or ''."""
+    kind = tx["TransactionType"]
+    if kind not in DONOR_MAY_SEND:
+        return f"sent a {kind}, which is not part of the relief flow"
+    if kind == "Payment":
+        delivered = tx["meta"].get("delivered_amount", tx.get("DeliverMax"))
+        spent = tx.get("SendMax")
+        if isinstance(delivered, dict) and delivered.get("issuer") == issuer:
+            return f"sent {delivered['value']} tokens by direct payment"
+        if isinstance(spent, dict) and spent.get("issuer") == issuer:
+            return "spent tokens in a cross-currency payment"
+    if kind == "VaultDeposit" and addresses.get("vault_id") and tx.get("VaultID") != addresses["vault_id"]:
+        return "deposited into a vault that is not the relief pool"
+    return ""
+
+
+def audit_community(ledger: Ledger, rules: Dict[str, Any], addresses: Dict[str, Any], now: int,
+                    attestations: Dict[str, Dict[str, Any]], findings: List[Dict[str, str]]) -> Dict[str, Any]:
+    """Check G: the layer funded by private people (rules.yaml, community).
+
+    Its money comes from gifts, payments anyone may send, and leaves only as escrows for
+    households of a ward that an attested disaster paid. Never more is locked than was given;
+    an escrow that cites a gift goes where that gift said and the escrows of one gift never
+    add up to more than it; one household never holds more than the cap for one disaster.
+    """
+    cfg, address, issuer = rules["community"], addresses["community"], addresses["issuer"]
+    cap = Decimal(str(cfg["household_cap"]))
+    gifts: Dict[str, Dict[str, Any]] = {}
+    escrows: Dict[int, Dict[str, Any]] = {}
+    closed: Dict[int, str] = {}
+    received = locked = Decimal(0)
+
+    def value_of(tx: Dict[str, Any]) -> Decimal:
+        amount = tx["Amount"]
+        return Decimal(amount["value"]) if isinstance(amount, dict) and amount.get("issuer") == issuer else Decimal(0)
+
+    for tx in ledger.transactions(address):
+        if not succeeded(tx):
+            continue
+        kind = tx["TransactionType"]
+        if kind == "Payment" and tx.get("Destination") == address and tx["Account"] != address:
+            delivered = tx["meta"].get("delivered_amount")
+            if isinstance(delivered, dict) and delivered.get("issuer") == issuer:
+                memo = memo_of(tx) or {}
+                gifts[tx["hash"]] = {"amount": Decimal(delivered["value"]), "d": memo.get("d"), "z": memo.get("z"),
+                                     "shared": Decimal(0)}
+                received += Decimal(delivered["value"])
+        elif kind == "EscrowCreate" and tx["Account"] == address:
+            escrows[tx.get("TicketSequence") or tx["Sequence"]] = tx
+            locked += value_of(tx)
+            if locked > received:
+                findings.append({"check": "G", "where": tx["hash"],
+                                 "what": f"COMMUNITY: {locked} locked or paid out of {received} given"})
+        elif kind in ("EscrowFinish", "EscrowCancel") and tx.get("Owner") == address:
+            closed[tx["OfferSequence"]] = "released" if kind == "EscrowFinish" else "returned"
+            if kind == "EscrowCancel" and tx["OfferSequence"] in escrows:
+                locked -= value_of(escrows[tx["OfferSequence"]])  # back in the layer, free to be shared again
+        elif tx["Account"] == address:
+            what = outflow_problem(tx, issuer, addresses)
+            if what:
+                findings.append({"check": "E", "where": tx["hash"], "what": f"COMMUNITY {what}"})
+
+    totals = defaultdict(Decimal)
+    counts = defaultdict(int)
+    held: Dict[tuple, Decimal] = defaultdict(Decimal)  # (disaster, household hash) -> not returned
+    paid_for: set = set()
+    for sequence, tx in sorted(escrows.items()):
+        value = value_of(tx)
+        if not value:
+            continue  # not a relief token escrow
+        state = closed.get(sequence) or ("expired, not yet returned" if tx["CancelAfter"] <= now else "locked")
+        totals[state] += value
+        counts[state] += 1
+
+        def flag(check: str, what: str) -> None:
+            findings.append({"check": check, "where": tx["hash"], "what": f"COMMUNITY: {what}"})
+
+        drift = tx["CancelAfter"] - int(tx["date"]) - window_seconds(cfg, rules)
+        if not -WINDOW_SLACK <= drift <= WINDOW_SLACK:
+            flag("D", f"expiry is {drift:+d} s away from the published window")
+        if "Condition" not in tx:
+            flag("D", "escrow has no release condition")
+        memo = memo_of(tx)
+        if memo is None:
+            flag("A", "escrow without a relief memo")
+            continue
+        if memo.get("l") != "COMMUNITY":
+            flag("G", f"memo names layer {memo.get('l')}")
+        att_hash = str(memo.get("att", ""))
+        if att_hash not in attestations:
+            attestations[att_hash] = read_attestation(ledger, att_hash, addresses)
+        att = attestations[att_hash]
+        if "problem" in att:
+            flag("A", f"attestation {att_hash[:10]}: {att['problem']}")
+            continue
+        if att["disaster"] != memo.get("d"):
+            flag("A", "attestation is for another disaster")
+        score = att["scores"].get(memo.get("z"))
+        tier = tier_for(score, rules) if score is not None else 0
+        if tier < 1:
+            flag("G", f"zone {memo.get('z')} was not paid by this disaster")
+        elif tier != memo.get("t"):
+            flag("B", f"score {score:g} gives tier {tier}, the escrow claims tier {memo.get('t')}")
+        if "g" in memo:
+            gift = gifts.get(str(memo["g"]))
+            if gift is None:
+                flag("G", "cites a gift that is not a payment to the community account")
+            else:
+                if gift["d"] != memo.get("d") or gift["z"] not in (None, memo.get("z")):
+                    flag("G", f"gift was given for {gift['d']} {gift['z'] or ''}, the escrow is for "
+                              f"{memo.get('d')} {memo.get('z')}")
+                gift["shared"] += value
+                if gift["shared"] > gift["amount"]:
+                    flag("G", f"escrows of one gift add up to {gift['shared']}, the gift was {gift['amount']}")
+        household = str(memo.get("h"))
+        stage = (memo.get("d"), household, memo.get("tr"))
+        if stage in paid_for:
+            flag("G", "second escrow for the same household, disaster and gift")
+        paid_for.add(stage)
+        if state != "returned":
+            held[(memo.get("d"), household)] += value
+            if held[(memo.get("d"), household)] > cap:
+                flag("G", f"household holds {held[(memo.get('d'), household)]} of gifts for one disaster, cap {cap}")
+    return {"address": address, "escrows": sum(counts.values()),
+            "by_state": {s: {"count": counts[s], "amount": str(totals[s])} for s in sorted(counts)},
+            "gifts": {"count": len(gifts), "amount": str(received)}}
+
+
 def audit(ledger: Ledger, rules: Dict[str, Any], rules_hash: str, addresses: Dict[str, Any]) -> Dict[str, Any]:
     now = ledger.close_time()
     attestations: Dict[str, Dict[str, Any]] = {}
@@ -387,18 +520,7 @@ def audit(ledger: Ledger, rules: Dict[str, Any], rules_hash: str, addresses: Dic
             elif kind in ("EscrowFinish", "EscrowCancel") and tx.get("Owner") == address:
                 closed[tx["OfferSequence"]] = "released" if kind == "EscrowFinish" else "returned"
             elif tx["Account"] == address:
-                what = ""
-                if kind not in DONOR_MAY_SEND:
-                    what = f"sent a {kind}, which is not part of the relief flow"
-                elif kind == "Payment":
-                    delivered = tx["meta"].get("delivered_amount", tx.get("DeliverMax"))
-                    spent = tx.get("SendMax")
-                    if isinstance(delivered, dict) and delivered.get("issuer") == issuer:
-                        what = f"sent {delivered['value']} tokens by direct payment"
-                    elif isinstance(spent, dict) and spent.get("issuer") == issuer:
-                        what = "spent tokens in a cross-currency payment"
-                elif kind == "VaultDeposit" and addresses.get("vault_id") and tx.get("VaultID") != addresses["vault_id"]:
-                    what = "deposited into a vault that is not the relief pool"
+                what = outflow_problem(tx, issuer, addresses)
                 if what:
                     findings.append({"check": "E", "where": tx["hash"], "what": f"{layer_name} {what}"})
 
@@ -500,6 +622,9 @@ def audit(ledger: Ledger, rules: Dict[str, Any], rules_hash: str, addresses: Dic
             "by_state": {s: {"count": counts[s], "amount": str(totals[s])} for s in sorted(counts)},
         }
 
+    if rules.get("community") and addresses.get("community"):
+        layers_report["COMMUNITY"] = audit_community(ledger, rules, addresses, now, attestations, findings)
+
     findings.extend(check_chain(attestations, rules, rules_hash, addresses, decisions))
     good = {h: a for h, a in attestations.items() if "problem" not in a}
     return {
@@ -530,6 +655,8 @@ def export_addresses(path: Path) -> None:
         "oracle_committee": ks.address("OracleCommittee"),
         "oracle_agents": [ks.address(n) for n in ("AgentA", "AgentB", "AgentC")],
         "donors": {cfg["account"]: ks.address(cfg["account"]) for cfg in rules["donors"].values()},
+        **({"community": ks.address(rules["community"]["account"])}
+           if rules.get("community") and ks.has(rules["community"]["account"]) else {}),
         "vault_id": ks.meta("vault_id") or "",
         "hold_council": ks.address("HoldCouncil"),
         "council_members": {m["name"]: ks.address(m["account"])
@@ -559,6 +686,9 @@ def print_report(report: Dict[str, Any]) -> None:
         print(f"  {name} {layer['address']}: {layer['escrows']} escrows")
         for state, row in layer["by_state"].items():
             print(f"      {state:<26} {row['count']:>5}   {Decimal(row['amount']):>14,.2f}")
+        if "gifts" in layer:
+            print(f"      {'given by private people':<26} {layer['gifts']['count']:>5}   "
+                  f"{Decimal(layer['gifts']['amount']):>14,.2f}")
     findings = report["findings"]
     print(f"\n{len(findings)} finding(s)")
     by_check = defaultdict(list)
