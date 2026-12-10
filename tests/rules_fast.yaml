@@ -2,43 +2,32 @@ version: 1
 demo_time_scale: true          # windows in seconds instead of days
 
 hazards:                        # one entry per hazard; adding a hazard is a change here, not in the code
-  earthquake:
-    label: Earthquake
-    prefix: EQ
-    measure: seismic intensity (shindo)
-    sources: {primary: wellbian, confirm: wellbian, reports: field_reports}
+  typhoon:                      # the programme's scenario: a typhoon making landfall on a bay
+    label: Typhoon
+    prefix: TY
+    measure: maximum sustained wind (m/s)
+    sources: {primary: wellbian_consensus, confirm: wellbian_station, reports: field_reports}
+    instrument: wind             # what app/oracle/sources.py reads from wellbian for this hazard
     weights: {primary: 0.5, confirm: 0.3, reports: 0.2}
-    levels:                     # categorical scale: each level has its sub-score
-      - {key: "5-", label: "shindo 5-", score: 50}
-      - {key: "5+", label: "shindo 5+", score: 60}
-      - {key: "6-", label: "shindo 6-", score: 70}
-      - {key: "6+", label: "shindo 6+", score: 85}
-      - {key: "7",  label: "shindo 7",  score: 100}
-  flood:
+    scale: [[17, 10], [25, 40], [33, 60], [44, 80], [54, 100]]   # measure -> sub-score, linear in between
+    levels:                     # what the simulation offers: one wind inside each class of the Japanese scale
+      - {key: "29", label: "29 m/s (typhoon)", value: 29}
+      - {key: "33", label: "33 m/s (strong typhoon)", value: 33}
+      - {key: "38", label: "38 m/s (strong typhoon)", value: 38}
+      - {key: "47", label: "47 m/s (very strong typhoon)", value: 47}
+      - {key: "54", label: "54 m/s (violent typhoon)", value: 54}
+  flood:                        # the rain and the surge that follow the wind: often a second disaster on the same streets
     label: Flood
     prefix: FL
     measure: rain in 24 hours (mm)
     sources: {primary: wellbian, confirm: wellbian, reports: field_reports}
     weights: {primary: 0.45, confirm: 0.35, reports: 0.20}
-    scale: [[100, 20], [150, 40], [250, 60], [400, 80], [600, 100]]   # measure -> sub-score, linear in between
+    scale: [[100, 20], [150, 40], [250, 60], [400, 80], [600, 100]]
     levels:
-      - {key: "150", label: "150 mm in 24 h", value: 150}
-      - {key: "250", label: "250 mm in 24 h", value: 250}
-      - {key: "400", label: "400 mm in 24 h", value: 400}
+      - {key: "200", label: "200 mm in 24 h", value: 200}
+      - {key: "300", label: "300 mm in 24 h", value: 300}
+      - {key: "450", label: "450 mm in 24 h", value: 450}
       - {key: "600", label: "600 mm in 24 h", value: 600}
-  cyclone:
-    label: Cyclone
-    prefix: TC
-    measure: maximum sustained wind (m/s)
-    sources: {primary: wellbian_consensus, confirm: wellbian_station, reports: field_reports}
-    instrument: wind             # what app/oracle/sources.py reads from wellbian for this hazard
-    weights: {primary: 0.5, confirm: 0.3, reports: 0.2}
-    scale: [[17, 10], [25, 40], [33, 60], [44, 80], [54, 100]]
-    levels:
-      - {key: "25", label: "25 m/s (storm)", value: 25}
-      - {key: "33", label: "33 m/s (strong typhoon)", value: 33}
-      - {key: "44", label: "44 m/s (very strong)", value: 44}
-      - {key: "54", label: "54 m/s (violent)", value: 54}
   heatwave:
     label: Heatwave
     prefix: HW
@@ -56,7 +45,12 @@ hazards:                        # one entry per hazard; adding a hazard is a cha
 oracle:
   instruments:                  # wellbian serves cities, each tied to one airport station. A zone is read
     zones:                      # only if it is listed here; the others abstain. See app/oracle/sources.py
-      JP-13-101: {city: tokyo, station: RJTT}
+      JP-27-104: {city: osaka, station: RJBB}       # the five wards on Osaka Bay are read as Osaka,
+      JP-27-107: {city: osaka, station: RJBB}       # whose station is Kansai International, on the bay itself
+      JP-27-108: {city: osaka, station: RJBB}
+      JP-27-113: {city: osaka, station: RJBB}
+      JP-27-125: {city: osaka, station: RJBB}
+      JP-13-108: {city: tokyo, station: RJTT}       # Koto, on Tokyo Bay: Tokyo, station Haneda
   # A disaster is attested, then reviewed. In the first hours only the instruments speak and the
   # hazard's own weights apply. As ground reports arrive, each review uses these weights: what
   # people see on the ground now counts most. A review can add aid, never take back what was granted.
@@ -72,9 +66,9 @@ oracle:
       max_chars: 2000           # a report is a short text; longer ones are refused
       scorer: auto              # auto: a language model when a key is configured, keywords otherwise. Or: model, keywords
       agents:                   # account: the key that signs each report. A report from anyone else is refused.
-        - {name: Field-Sato, account: FieldSato, organisation: "Wajima city, fire and rescue"}
-        - {name: Field-Tanaka, account: FieldTanaka, organisation: "Japanese Red Cross Society, Ishikawa chapter"}
-        - {name: Field-Yamada, account: FieldYamada, organisation: "Ishikawa Prefecture, crisis management"}
+        - {name: Field-Sato, account: FieldSato, organisation: "Osaka Municipal Fire Department, Suminoe station"}
+        - {name: Field-Tanaka, account: FieldTanaka, organisation: "Japanese Red Cross Society, Osaka chapter"}
+        - {name: Field-Yamada, account: FieldYamada, organisation: "Osaka Prefecture, crisis management office"}
     council:                    # who lifts a hold, see app/oracle/council.py. Their agents debate, then the
       quorum: 3                 # parties sign: this many signatures, enforced by the ledger (signer list)
       rounds: 2                 # the facilitator tries this many rounds before reporting no agreement
@@ -125,7 +119,7 @@ donors:
     use: [any]
   PREFECTURE:
     account: DonorPrefecture
-    where: {prefecture: JP-17}
+    where: {prefecture: JP-27}
     who: {categories: any}
     min_tier: 1
     base_grant: 200

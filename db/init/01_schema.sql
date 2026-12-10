@@ -28,7 +28,7 @@ CREATE INDEX households_nid ON households(national_id_hash);
 
 CREATE TABLE disasters (
     id                TEXT PRIMARY KEY,
-    hazard            TEXT NOT NULL CHECK (hazard IN ('earthquake','flood','cyclone','heatwave')),
+    hazard            TEXT NOT NULL CHECK (hazard IN ('typhoon','flood','heatwave')),
     attestation_hash  TEXT,
     rules_hash        TEXT NOT NULL,
     simulated         BOOLEAN NOT NULL DEFAULT FALSE,

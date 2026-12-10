@@ -156,6 +156,7 @@ _LEXICON: Sequence[Tuple[int, Sequence[str]]] = (
          "piégé", "piege", "mort", "décès", "deces", "disparu", "rasé")),
     (3, ("uninhabitable", "displaced", "evacuat", "injur", "wounded", "severe", "heavily damaged", "impassable",
          "cut off", "no water", "no power", "no electricity", "landslide", "shelter is full", "shelters are full",
+         "torn off", "storm surge", "arraché",
          "inhabitable", "déplacé", "deplace", "évacu", "evacu", "blessé", "blesse", "grave", "impraticable",
          "coupé", "coupe", "sans eau", "sans électricité", "sans electricite", "glissement")),
     (2, ("damaged", "flooded", "cracked walls", "roof", "outage", "blocked", "shelter", "need help", "broken",

@@ -43,11 +43,10 @@ def test_hazards_have_the_same_weights_scales_and_levels():
                             re.search(rf"^\s{{4}}{following[0]}:", page_hazards, re.M).start() if following else None]
         weights = _numbers(re.search(r"weights:\{(.*?)\}", text).group(1))
         assert weights == {k: float(v) for k, v in rule["weights"].items()}, name
-        assert _array(text, "scale") == ([list(p) for p in rule["scale"]] if "scale" in rule else None), name
+        assert _array(text, "scale") == [list(p) for p in rule["scale"]], name
         levels = _array(text, "levels")
         assert [lv[0] for lv in levels] == [str(lv["key"]) for lv in rule["levels"]], name
         assert [lv[1] for lv in levels] == [lv["label"] for lv in rule["levels"]], name
-        assert [lv[2] for lv in levels if len(lv) > 2] == [lv["score"] for lv in rule["levels"] if "score" in lv], name
 
 
 def test_tiers_and_household_factor_are_the_same():

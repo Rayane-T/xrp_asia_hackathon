@@ -18,24 +18,24 @@ def _demo(monkeypatch, on: bool):
 
 def test_simulation_and_review_routes_do_not_exist_outside_demo_mode(client, monkeypatch):
     _demo(monkeypatch, False)
-    assert client.post("/sim/disaster", data={"zone_JP-17-201": "7"}).status_code == 404
+    assert client.post("/sim/disaster", data={"zone_JP-27-104": "54"}).status_code == 404
     assert client.post("/coordinator/household/1/approve").status_code == 404
     assert client.post("/survivor/1/offline").status_code == 404
     assert client.post("/coordinator/fraud/scan").status_code == 404
     assert client.post("/coordinator/fraud/respond", data={"wallet": "rAnything"}).status_code == 404
-    assert client.post("/sim/disaster/EQ-SIM-1796600000/reports", data={"reports": "worse"}).status_code == 404
-    assert client.post("/council/EQ-SIM-1796600000/sign", data={"party": "NGO", "outcome": "approve"}).status_code == 404
+    assert client.post("/sim/disaster/TY-SIM-1796600000/reports", data={"reports": "worse"}).status_code == 404
+    assert client.post("/council/TY-SIM-1796600000/sign", data={"party": "NGO", "outcome": "approve"}).status_code == 404
 
 
-def test_simulation_rejects_malformed_zone_and_shindo(client, monkeypatch):
+def test_simulation_rejects_malformed_zone_and_level(client, monkeypatch):
     _demo(monkeypatch, True)
-    assert client.post("/sim/disaster", data={"zone_JP-17-201": "9"}).status_code == 422
-    assert client.post("/sim/disaster", data={"zone_x'; DROP TABLE zones;--": "7"}).status_code == 422
+    assert client.post("/sim/disaster", data={"zone_JP-27-104": "9"}).status_code == 422
+    assert client.post("/sim/disaster", data={"zone_x'; DROP TABLE zones;--": "54"}).status_code == 422
     assert client.post("/sim/disaster", data={}).status_code == 422
-    assert client.post("/sim/disaster", data={"zone_JP-17-201": "7", "scenario": "rm -rf"}).status_code == 422
-    assert client.post("/sim/disaster", data={"zone_JP-17-201": "7", "hazard": "meteor"}).status_code == 422
-    # a shindo is not a valid level for a flood
-    assert client.post("/sim/disaster", data={"zone_JP-17-201": "7", "hazard": "flood"}).status_code == 422
+    assert client.post("/sim/disaster", data={"zone_JP-27-104": "54", "scenario": "rm -rf"}).status_code == 422
+    assert client.post("/sim/disaster", data={"zone_JP-27-104": "54", "hazard": "meteor"}).status_code == 422
+    # a wind speed is not a valid level for a flood
+    assert client.post("/sim/disaster", data={"zone_JP-27-104": "54", "hazard": "flood"}).status_code == 422
 
 
 def test_unknown_donor_layer_is_404(client):
@@ -73,27 +73,27 @@ def test_cross_site_post_and_unknown_host_are_refused(client, monkeypatch):
 
 def test_ground_reports_route_validates_its_input(client, monkeypatch):
     _demo(monkeypatch, True)
-    assert client.post("/sim/disaster/EQ-SIM-1796600000/reports", data={"reports": "apocalypse"}).status_code == 422
+    assert client.post("/sim/disaster/TY-SIM-1796600000/reports", data={"reports": "apocalypse"}).status_code == 422
     assert client.post("/sim/disaster/x';DROP TABLE disasters;--/reports", data={"reports": "worse"}).status_code == 422
 
 
 def test_council_sign_route_validates_its_input(client, monkeypatch):
     _demo(monkeypatch, True)
-    sign = "/council/EQ-SIM-1796600000/sign"
+    sign = "/council/TY-SIM-1796600000/sign"
     assert client.post(sign, data={"party": "NGO", "outcome": "pay_double"}).status_code == 422
     assert client.post(sign, data={"party": "x';--", "outcome": "approve"}).status_code == 422
     assert client.post(sign, data={"outcome": "approve"}).status_code == 422
     assert client.post("/council/not-a-disaster/sign", data={"party": "NGO", "outcome": "approve"}).status_code == 422
     assert client.post("/council/not-a-disaster/open").status_code == 422
-    assert client.post("/coordinator/review/EQ-SIM-1796600000/approve").status_code == 404  # the single key is gone
+    assert client.post("/coordinator/review/TY-SIM-1796600000/approve").status_code == 404  # the single key is gone
 
 
 def test_field_report_routes_validate_their_input_and_exist_only_in_demo_mode(client, monkeypatch):
-    form = {"disaster": "EQ-SIM-1796600000", "agent": "Field-Sato", "zone": "JP-17-204",
+    form = {"disaster": "TY-SIM-1796600000", "agent": "Field-Sato", "zone": "JP-27-125",
             "text": "Many houses are uninhabitable and families were evacuated."}
     _demo(monkeypatch, False)
     assert client.post("/field/report", data=form).status_code == 404
-    assert client.post("/field/review/EQ-SIM-1796600000").status_code == 404
+    assert client.post("/field/review/TY-SIM-1796600000").status_code == 404
     _demo(monkeypatch, True)
     assert client.post("/field/report", data={**form, "zone": "x';--"}).status_code == 422
     assert client.post("/field/report", data={**form, "agent": "<script>"}).status_code == 422
@@ -101,7 +101,7 @@ def test_field_report_routes_validate_their_input_and_exist_only_in_demo_mode(cl
     assert client.post("/field/report", data={k: v for k, v in form.items() if k != "text"}).status_code == 422
     assert client.post("/field/report", data={**form, "text": "x" * 9000}).status_code == 422
     assert client.post("/field/review/not a disaster").status_code == 422
-    assert client.get("/frag/field", params={"agent": "Field-Nobody", "disaster": "EQ-SIM-1796600000"}).status_code == 404
+    assert client.get("/frag/field", params={"agent": "Field-Nobody", "disaster": "TY-SIM-1796600000"}).status_code == 404
     # a cross-site page cannot file a report in the operator's browser
     assert client.post("/field/report", data=form, headers={"origin": "https://evil.example"}).status_code == 403
 
@@ -121,20 +121,20 @@ def test_live_reading_route_validates_its_input_and_exists_only_in_demo_mode(cli
     monkeypatch.setattr(main, "_run_live", lambda *args: started.append(args))
     monkeypatch.setenv("WELLBIAN_API_URL", "https://wellbian.test")
     _demo(monkeypatch, False)
-    assert client.post("/live/disaster", data={"hazard": "cyclone", "zone_JP-13-101": "1"}).status_code == 404
+    assert client.post("/live/disaster", data={"hazard": "typhoon", "zone_JP-13-108": "1"}).status_code == 404
     _demo(monkeypatch, True)
-    assert client.post("/live/disaster", data={"hazard": "earthquake", "zone_JP-13-101": "1"}).status_code == 422
-    assert client.post("/live/disaster", data={"hazard": "meteor", "zone_JP-13-101": "1"}).status_code == 422
-    assert client.post("/live/disaster", data={"hazard": "cyclone"}).status_code == 422
-    assert client.post("/live/disaster", data={"hazard": "cyclone", "zone_JP-17-204": "1"}).status_code == 422  # not covered
-    assert client.post("/live/disaster", data={"hazard": "cyclone", "zone_x'; DROP TABLE zones;--": "1"}).status_code == 422
+    assert client.post("/live/disaster", data={"hazard": "flood", "zone_JP-13-108": "1"}).status_code == 422
+    assert client.post("/live/disaster", data={"hazard": "meteor", "zone_JP-13-108": "1"}).status_code == 422
+    assert client.post("/live/disaster", data={"hazard": "typhoon"}).status_code == 422
+    assert client.post("/live/disaster", data={"hazard": "typhoon", "zone_JP-23-111": "1"}).status_code == 422  # not covered
+    assert client.post("/live/disaster", data={"hazard": "typhoon", "zone_x'; DROP TABLE zones;--": "1"}).status_code == 422
     assert not started
     monkeypatch.delenv("WELLBIAN_API_URL")
-    assert client.post("/live/disaster", data={"hazard": "cyclone", "zone_JP-13-101": "1"}).status_code == 409
+    assert client.post("/live/disaster", data={"hazard": "typhoon", "zone_JP-13-108": "1"}).status_code == 409
     monkeypatch.setenv("WELLBIAN_API_URL", "https://wellbian.test")
-    assert client.post("/live/disaster", data={"hazard": "cyclone", "zone_JP-13-101": "1"}).status_code == 303
+    assert client.post("/live/disaster", data={"hazard": "typhoon", "zone_JP-13-108": "1"}).status_code == 303
     import time
     deadline = time.time() + 2
     while not started and time.time() < deadline:
         time.sleep(0.01)
-    assert started and started[0][1:] == ("cyclone", ["JP-13-101"]) and started[0][0].startswith("TC-LIVE-")
+    assert started and started[0][1:] == ("typhoon", ["JP-13-108"]) and started[0][0].startswith("TY-LIVE-")

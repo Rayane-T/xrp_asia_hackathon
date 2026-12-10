@@ -12,12 +12,12 @@ from app.rules.engine import load_rules
 RULES = load_rules(Path(__file__).resolve().parent.parent / "rules.yaml")
 W = RULES["oracle"]["revision_weights"]
 PARTIES, QUORUM, ROUNDS = council.config(RULES)
-ZONE = "JP-17-201"
+ZONE = "JP-27-104"
 
 
 def brief_for(primary, confirm, reports, before=45.0):
     readings = {"primary": {ZONE: primary}, "confirm": {ZONE: confirm}, "reports": {ZONE: reports}}
-    return council.build_brief("EQ-1", "earthquake", 2, {ZONE: before}, readings, W, RULES)
+    return council.build_brief("TY-1", "typhoon", 2, {ZONE: before}, readings, W, RULES)
 
 
 def debate(brief, voice=None, quorum=QUORUM, rounds=ROUNDS, parties=PARTIES):
@@ -226,7 +226,7 @@ def test_each_party_signs_the_same_decision_and_the_signatures_combine_into_one_
     from app.oracle import attest
 
     account, wallets = Wallet.create(), [Wallet.create() for _ in range(3)]
-    memo = attest.decision_memo("EQ-1", 2, "ab" * 32, "approve", "cd" * 32)
+    memo = attest.decision_memo("TY-1", 2, "ab" * 32, "approve", "cd" * 32)
     from xrpl.models.transactions import AccountSet
 
     def decision(payload):

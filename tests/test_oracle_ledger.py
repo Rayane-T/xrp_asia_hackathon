@@ -28,7 +28,7 @@ pytestmark = pytest.mark.skipif(not _ready(), reason="needs a node, Postgres and
 def _ctx():
     settings = get_settings()
     rules = rules_engine.load_rules(settings.rules_path)
-    return rules, rules["hazards"]["earthquake"]["weights"], rules_engine.rules_hash(settings.rules_path)
+    return rules, rules["hazards"]["typhoon"]["weights"], rules_engine.rules_hash(settings.rules_path)
 
 
 def test_committee_master_key_cannot_sign():
@@ -42,7 +42,7 @@ def test_committee_master_key_cannot_sign():
 def test_one_agent_alone_cannot_attest():
     ks = KeyStore()
     rules, weights, rh = _ctx()
-    tx = attest.build(ks.address("OracleCommittee"), "LONE", "earthquake", {"JP-17-201": 90.0}, rh, "00", True)
+    tx = attest.build(ks.address("OracleCommittee"), "LONE", "typhoon", {"JP-27-104": 90.0}, rh, "00", True)
     with pytest.raises(Exception) as err:
         xc.submit_multisigned(tx, [ks.wallet("AgentA")])
     assert "tefBAD_QUORUM" in str(err.value)
@@ -52,7 +52,7 @@ def test_outsider_signatures_are_rejected():
     from xrpl.wallet import Wallet
     ks = KeyStore()
     rules, weights, rh = _ctx()
-    tx = attest.build(ks.address("OracleCommittee"), "FAKE", "earthquake", {"JP-17-201": 90.0}, rh, "00", True)
+    tx = attest.build(ks.address("OracleCommittee"), "FAKE", "typhoon", {"JP-27-104": 90.0}, rh, "00", True)
     with pytest.raises(Exception) as err:
         xc.submit_multisigned(tx, [Wallet.create(), Wallet.create()])
     assert "tefBAD_SIGNATURE" in str(err.value)
@@ -60,18 +60,18 @@ def test_outsider_signatures_are_rejected():
 
 def test_no_attestation_when_two_sources_are_silent():
     rules, weights, rh = _ctx()
-    readings = {"primary": simulate.earthquake({"JP-17-201": "7"}, rules)["primary"]}
-    assert attest.attest("SILENT", "earthquake", readings, weights, rh, True)["attested"] is False
+    readings = {"primary": simulate.typhoon({"JP-27-104": "54"}, rules)["primary"]}
+    assert attest.attest("SILENT", "typhoon", readings, weights, rh, True)["attested"] is False
 
 
 def test_attestation_with_two_of_three_then_disbursement_from_the_ledger():
     rules, weights, rh = _ctx()
     disaster_id = f"ATT-{int(time.time())}"
-    readings = simulate.earthquake({"JP-17-205": "6+"}, rules, drop_agent="reports")
-    out = attest.attest(disaster_id, "earthquake", readings, weights, rh, True)
+    readings = simulate.typhoon({"JP-27-108": "47"}, rules, drop_agent="reports")
+    out = attest.attest(disaster_id, "typhoon", readings, weights, rh, True)
     assert out["attested"] and out["signers"] == ["AgentA", "AgentB"]
     att = attest.read_attestation(out["hash"])
-    assert att["disaster_id"] == disaster_id and att["scores"]["JP-17-205"] >= 80 and att["simulated"]
+    assert att["disaster_id"] == disaster_id and att["scores"]["JP-27-108"] >= 80 and att["simulated"]
     summary = engine.run_from_attestation(out["hash"])
     assert summary["disaster"] == disaster_id
     row = db.one("SELECT attestation_hash, simulated FROM disasters WHERE id = %s", (disaster_id,))
@@ -89,8 +89,8 @@ def test_engine_refuses_a_transaction_that_is_not_a_committee_attestation():
 def test_faulty_sensor_is_outvoted_and_its_refusal_is_on_record():
     rules, weights, rh = _ctx()
     disaster_id = f"FLT-{int(time.time())}"
-    readings = simulate.earthquake({"JP-13-101": "6+"}, rules, scenario="faulty_sensor", seed=disaster_id)
-    out = attest.attest(disaster_id, "earthquake", readings, weights, rh, True)
+    readings = simulate.typhoon({"JP-13-108": "47"}, rules, scenario="faulty_sensor", seed=disaster_id)
+    out = attest.attest(disaster_id, "typhoon", readings, weights, rh, True)
     assert out["attested"] and out["signers"] == ["AgentA", "AgentC"]
     assert "does not support a payout" in out["refusals"]["AgentB"]
     assert attest.read_attestation(out["hash"])["signers"] == ["AgentA", "AgentC"]
@@ -101,23 +101,24 @@ def test_faulty_sensor_is_outvoted_and_its_refusal_is_on_record():
 
 def test_lone_alarm_and_dishonest_coordinator_produce_no_attestation():
     rules, weights, rh = _ctx()
-    lone = simulate.earthquake({"JP-13-101": "6+"}, rules, scenario="lone_alarm", seed="l")
-    assert attest.attest(f"LONE-{int(time.time())}", "earthquake", lone, weights, rh, True)["attested"] is False
-    calm = simulate.earthquake({"JP-13-101": "5-"}, rules, seed="c")
-    out = attest.attest(f"CHEAT-{int(time.time())}", "earthquake", calm, weights, rh, True,
+    lone = simulate.typhoon({"JP-13-108": "47"}, rules, scenario="lone_alarm", seed="l")
+    assert attest.attest(f"LONE-{int(time.time())}", "typhoon", lone, weights, rh, True)["attested"] is False
+    calm = simulate.typhoon({"JP-13-108": "29"}, rules, seed="c")
+    out = attest.attest(f"CHEAT-{int(time.time())}", "typhoon", calm, weights, rh, True,
                         tamper=lambda scores: {z: 100.0 for z in scores})
     assert out["attested"] is False and len(out["refusals"]) == 3
 
 
-def test_three_agreeing_agents_attest_a_cyclone():
-    """All three accept: only the quorum's signatures are submitted, so the fee still fits."""
+def test_three_agreeing_agents_attest_a_flood():
+    """A second hazard, from the rules alone. All three accept: only the quorum's signatures are
+    submitted, so the fee still fits."""
     rules, _, rh = _ctx()
-    disaster_id = f"TC-{int(time.time())}"
-    readings = simulate.event("cyclone", {"JP-17-201": "44"}, rules, seed=disaster_id)
-    out = attest.attest(disaster_id, "cyclone", readings, rules["hazards"]["cyclone"]["weights"], rh, True)
+    disaster_id = f"FL-{int(time.time())}"
+    readings = simulate.event("flood", {"JP-27-104": "450"}, rules, seed=disaster_id)
+    out = attest.attest(disaster_id, "flood", readings, rules["hazards"]["flood"]["weights"], rh, True)
     assert out["attested"] and out["signers"] == ["AgentA", "AgentB", "AgentC"]
     att = attest.read_attestation(out["hash"])
-    assert att["hazard"] == "cyclone" and 70 <= att["scores"]["JP-17-201"] <= 90
+    assert att["hazard"] == "flood" and 70 <= att["scores"]["JP-27-104"] <= 95
 
 
 def _wait_for_next_review(rules):
@@ -142,10 +143,10 @@ def test_review_cycle_no_change_hold_council_decision_and_top_up():
     by three council members), the same again (held, debated, approved by three: top up), then a
     lighter batch (no change, nothing taken back). The audit replays the chain from the ledger."""
     rules, weights, rh = _ctx()
-    zone = "JP-17-463"
+    zone = "JP-27-113"
     disaster_id = f"ST-SIM-{int(time.time())}"
-    instruments = simulate.event("earthquake", {zone: "5-"}, rules, drop_agent="reports", seed=disaster_id)
-    first = attest.attest(disaster_id, "earthquake", instruments, weights, rh, True)
+    instruments = simulate.event("typhoon", {zone: "29"}, rules, drop_agent="reports", seed=disaster_id)
+    first = attest.attest(disaster_id, "typhoon", instruments, weights, rh, True)
     assert first["attested"] and first["signers"] == ["AgentA", "AgentB"]
     engine.run_from_attestation(first["hash"])
 
@@ -189,7 +190,7 @@ def test_review_cycle_no_change_hold_council_decision_and_top_up():
     decided = attest.read_council_decision(aside["council_tx"], rules)
     assert decided["outcome"] == "set_aside" and decided["signers"] == ["Coordinator", "National", "Prefecture"]
     # A decision to set aside lifts nothing, even cited by a review of exactly those readings.
-    cheat = attest.attest(disaster_id, "earthquake", surprising, rules["oracle"]["revision_weights"], rh, True,
+    cheat = attest.attest(disaster_id, "typhoon", surprising, rules["oracle"]["revision_weights"], rh, True,
                           revision=3, previous=quiet["hash"], rules=rules, approval={"tx": aside["council_tx"]})
     assert cheat["attested"] is False
 
@@ -218,12 +219,12 @@ def test_review_cycle_no_change_hold_council_decision_and_top_up():
             assert top["amount"] > 0 and firsts[key]["amount"] + top["amount"] <= {"NATIONAL": 2000, "PREFECTURE": 800, "NGO": 600}[key[1]]
 
     # 5. A review that does not follow the latest attestation is refused.
-    stale = attest.attest(disaster_id, "earthquake", confirm, rules["oracle"]["revision_weights"], rh, True,
+    stale = attest.attest(disaster_id, "typhoon", confirm, rules["oracle"]["revision_weights"], rh, True,
                           revision=2, previous="AB" * 32, rules=rules)
     assert stale["attested"] is False
     # A decision cannot be replayed: the council made it for review 3 and for those readings only.
     _wait_for_next_review(rules)
-    replay = attest.attest(disaster_id, "earthquake", surprising, rules["oracle"]["revision_weights"], rh, True,
+    replay = attest.attest(disaster_id, "typhoon", surprising, rules["oracle"]["revision_weights"], rh, True,
                            revision=4, previous=approved["hash"], rules=rules,
                            approval={"tx": approved["council_tx"]}, block=9)
     assert replay["attested"] is False
@@ -274,10 +275,10 @@ def test_ground_reports_from_field_agents_drive_reviews_no_change_top_up_hold_se
     rules, weights, rh = _ctx()
     # A zone the other ledger tests leave alone: overlapping disasters share one cap per
     # household, so a zone that still holds another test's open escrows would get no payment.
-    zone = "JP-17-204"
+    zone = "JP-27-125"
     disaster_id = f"FR-SIM-{int(time.time())}"
-    instruments = simulate.event("earthquake", {zone: "5-"}, rules, drop_agent="reports", seed=disaster_id)
-    first = attest.attest(disaster_id, "earthquake", instruments, weights, rh, True)
+    instruments = simulate.event("typhoon", {zone: "29"}, rules, drop_agent="reports", seed=disaster_id)
+    first = attest.attest(disaster_id, "typhoon", instruments, weights, rh, True)
     assert first["attested"]
     engine.run_from_attestation(first["hash"])
     assert intake.zones_of(disaster_id) == [zone]

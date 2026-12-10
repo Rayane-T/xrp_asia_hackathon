@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Disaster relief on XRPL: interactive walkthrough</title>
+<title>Typhoon relief on XRPL: interactive walkthrough</title>
 <style>
 :root{
   --bg:#0c1320; --panel:#141d2d; --panel2:#19243a; --line:#273550; --ink:#e7edf6; --muted:#8e9db6;
@@ -130,7 +130,7 @@ td.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 </head>
 <body>
 <header>
-  <h1>Disaster relief on XRPL</h1>
+  <h1>Typhoon relief on XRPL</h1>
   <span class="simtag" title="The rules, fusion and agent checks are re-implemented in this page from rules.yaml and app/oracle. Nothing here talks to a ledger.">Browser simulation · no ledger connection</span>
   <span class="sp"></span>
   <button class="btn primary" id="tourBtn">▶ Guided demo</button>
@@ -223,16 +223,13 @@ td.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 /* ---------------------------------------------------------------- rules (mirrors rules.yaml) */
 const RULES = {
   hazards: {
-    earthquake: {label:"Earthquake", measure:"seismic intensity (shindo)", sources:["Wellbian","Wellbian","Field reports (LLM)"],
-      weights:{primary:.5,confirm:.3,reports:.2},
-      levels:[["5-","shindo 5-",50],["5+","shindo 5+",60],["6-","shindo 6-",70],["6+","shindo 6+",85],["7","shindo 7",100]]},
+    typhoon: {label:"Typhoon", measure:"maximum sustained wind (m/s)", sources:["Wellbian consensus","Wellbian station","Field reports (LLM)"],
+      weights:{primary:.5,confirm:.3,reports:.2}, scale:[[17,10],[25,40],[33,60],[44,80],[54,100]],
+      levels:[["29","29 m/s (typhoon)"],["33","33 m/s (strong typhoon)"],["38","38 m/s (strong typhoon)"],["47","47 m/s (very strong typhoon)"],["54","54 m/s (violent typhoon)"]]},
     flood: {label:"Flood", measure:"rain in 24 hours (mm)", sources:["Wellbian","Wellbian","Field reports (LLM)"],
       weights:{primary:.45,confirm:.35,reports:.2}, scale:[[100,20],[150,40],[250,60],[400,80],[600,100]],
-      levels:[["150","150 mm in 24 h"],["250","250 mm in 24 h"],["400","400 mm in 24 h"],["600","600 mm in 24 h"]]},
-    cyclone: {label:"Cyclone", measure:"maximum sustained wind (m/s)", sources:["Wellbian","Wellbian","Field reports (LLM)"],
-      weights:{primary:.5,confirm:.3,reports:.2}, scale:[[17,10],[25,40],[33,60],[44,80],[54,100]],
-      levels:[["25","25 m/s (storm)"],["33","33 m/s (strong typhoon)"],["44","44 m/s (very strong)"],["54","54 m/s (violent)"]]},
-    heatwave: {label:"Heatwave", measure:"wet-bulb globe temperature (°C)", sources:["Wellbian","Wellbian","Field reports (LLM)"],
+      levels:[["200","200 mm in 24 h"],["300","300 mm in 24 h"],["450","450 mm in 24 h"],["600","600 mm in 24 h"]]},
+    heatwave: {label:"Heatwave", measure:"wet-bulb globe temperature (°C)", sources:["Wellbian consensus","Wellbian station","Field reports (LLM)"],
       weights:{primary:.5,confirm:.35,reports:.15}, scale:[[28,20],[31,45],[33,65],[35,85],[37,100]],
       levels:[["31","WBGT 31 (severe warning)"],["33","WBGT 33 (heat stroke alert)"],["35","WBGT 35 (special alert)"],["37","WBGT 37"]]}
   },
@@ -240,18 +237,18 @@ const RULES = {
   perExtraMember:.25, maxFactor:2, repeatTopup:.2,
   donors:{
     NATIONAL:{label:"National", color:"var(--national)", funding:100000, where:z=>z.startsWith("JP"), who:null, minTier:1, base:500, cap:2000, window:180, days:30},
-    PREFECTURE:{label:"Prefecture", color:"var(--prefecture)", funding:30000, where:z=>z.startsWith("JP-17"), who:null, minTier:1, base:200, cap:800, window:120, days:14},
+    PREFECTURE:{label:"Prefecture", color:"var(--prefecture)", funding:30000, where:z=>z.startsWith("JP-27"), who:null, minTier:1, base:200, cap:800, window:120, days:14},
     NGO:{label:"NGO", color:"var(--ngo)", funding:20000, where:()=>true, who:["elderly","child","disabled"], minTier:2, base:300, cap:600, window:60, days:7}
   },
   posthoc:{minSources:2, minAmount:100}
 };
 const LAYERS = Object.keys(RULES.donors);
-const ZONES = [["JP-17-201","Kanazawa"],["JP-17-202","Nanao"],["JP-17-204","Wajima"],["JP-17-205","Suzu"],["JP-17-463","Noto"],["JP-13-101","Chiyoda"]];
+const ZONES = [["JP-27-104","Konohana"],["JP-27-107","Minato"],["JP-27-125","Suminoe"],["JP-27-108","Taisho"],["JP-27-113","Nishiyodogawa"],["JP-13-108","Koto"]];
 const ZNAME = Object.fromEntries(ZONES);
 /* Same 35 synthetic households as app/registry.py (seed 17): id, zone, members, category, prior disasters. */
-const RAW = [[1,"JP-17-202",1,"disabled",0],[2,"JP-17-204",5,"elderly",0],[3,"JP-17-205",1,"disabled",0],[4,"JP-17-463",3,"none",0],[5,"JP-13-101",4,"elderly",0],[6,"JP-17-201",1,"elderly",0],[7,"JP-17-202",2,"elderly",0],[8,"JP-17-204",1,"elderly",0],[9,"JP-17-205",4,"elderly",0],[10,"JP-17-463",1,"none",0],[11,"JP-13-101",1,"none",0],[12,"JP-17-201",4,"none",0],[13,"JP-17-202",2,"elderly",1],[14,"JP-17-204",1,"none",0],[15,"JP-17-205",2,"none",0],[16,"JP-17-463",3,"none",0],[17,"JP-13-101",5,"none",0],[18,"JP-17-201",3,"elderly",1],[19,"JP-17-202",2,"disabled",0],[20,"JP-17-204",1,"disabled",0],[21,"JP-17-205",3,"none",0],[22,"JP-17-463",2,"elderly",0],[23,"JP-13-101",3,"child",0],[24,"JP-17-201",3,"elderly",1],[25,"JP-17-202",1,"disabled",1],[26,"JP-17-204",2,"none",0],[27,"JP-17-205",5,"none",0],[28,"JP-17-463",5,"none",1],[29,"JP-13-101",3,"none",0],[30,"JP-17-201",2,"none",0],
-  [31,"JP-17-202",1,"disabled",0,"rejected","duplicate identity: same national id as household 1"],
-  [32,"JP-17-204",1,"none",0,"hold","address stacking: more than 3 households at one address"],[33,"JP-17-204",1,"none",0,"hold","address stacking: more than 3 households at one address"],[34,"JP-17-204",1,"none",0,"hold","address stacking: more than 3 households at one address"],[35,"JP-17-204",1,"none",0,"hold","address stacking: more than 3 households at one address"]];
+const RAW = [[1,"JP-27-107",1,"disabled",0],[2,"JP-27-125",5,"elderly",0],[3,"JP-27-108",1,"disabled",0],[4,"JP-27-113",3,"none",0],[5,"JP-13-108",4,"elderly",0],[6,"JP-27-104",1,"elderly",0],[7,"JP-27-107",2,"elderly",0],[8,"JP-27-125",1,"elderly",0],[9,"JP-27-108",4,"elderly",0],[10,"JP-27-113",1,"none",0],[11,"JP-13-108",1,"none",0],[12,"JP-27-104",4,"none",0],[13,"JP-27-107",2,"elderly",1],[14,"JP-27-125",1,"none",0],[15,"JP-27-108",2,"none",0],[16,"JP-27-113",3,"none",0],[17,"JP-13-108",5,"none",0],[18,"JP-27-104",3,"elderly",1],[19,"JP-27-107",2,"disabled",0],[20,"JP-27-125",1,"disabled",0],[21,"JP-27-108",3,"none",0],[22,"JP-27-113",2,"elderly",0],[23,"JP-13-108",3,"child",0],[24,"JP-27-104",3,"elderly",1],[25,"JP-27-107",1,"disabled",1],[26,"JP-27-125",2,"none",0],[27,"JP-27-108",5,"none",0],[28,"JP-27-113",5,"none",1],[29,"JP-13-108",3,"none",0],[30,"JP-27-104",2,"none",0],
+  [31,"JP-13-108",1,"disabled",0,"rejected","duplicate identity: same national id as household 1, already registered in Minato, Osaka"],
+  [32,"JP-27-125",1,"none",0,"hold","address stacking: more than 3 households at one address"],[33,"JP-27-125",1,"none",0,"hold","address stacking: more than 3 households at one address"],[34,"JP-27-125",1,"none",0,"hold","address stacking: more than 3 households at one address"],[35,"JP-27-125",1,"none",0,"hold","address stacking: more than 3 households at one address"]];
 const TRIGGER = 40, OUTLIER = 30, DISSENT = 30;
 const ROLES = ["primary","confirm","reports"];
 const AGENT_NAMES = {primary:"Agent A",confirm:"Agent B",reports:"Agent C"};
@@ -268,7 +265,7 @@ function mulberry(a){return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a
 const r1 = x => Math.round(x*10)/10, r2 = x => Math.round(x*100)/100;
 function measureSub(h, v){const s=RULES.hazards[h].scale; if(v<s[0][0])return 0;
   for(let i=0;i<s.length-1;i++){const[x0,y0]=s[i],[x1,y1]=s[i+1]; if(v<=x1) return r1(y0+(y1-y0)*(v-x0)/(x1-x0));} return s[s.length-1][1];}
-function levelSub(h, key){const lv=RULES.hazards[h].levels.find(l=>l[0]===key); if(!lv)return 0; return lv[2]!==undefined?lv[2]:measureSub(h,+lv[0]);}
+function levelSub(h, key){const lv=RULES.hazards[h].levels.find(l=>l[0]===key); if(!lv)return 0; return measureSub(h,+lv[0]);}
 function fuse(sub, w){ // sub: role -> score or undefined
   let present=Object.entries(sub).filter(([,s])=>s!==undefined&&s!==null);
   if(present.length<2) return {score:null,used:[]};
@@ -333,7 +330,7 @@ const FAST = new URLSearchParams(location.search).has("fast") ? 12 : 1;
 const REDUCED = matchMedia("(prefers-reduced-motion: reduce)").matches;
 let S, runId = 0, seedCounter = 17;
 function freshState(){return {
-  phase:"idle", hazard:S?S.hazard:"earthquake", levels:S?S.levels:null, busy:false, touring:false,
+  phase:"idle", hazard:S?S.hazard:"typhoon", levels:S?S.levels:null, busy:false, touring:false,
   time:0, speed:1, clockOn:false, selected:null, scores:{}, escrows:[], txs:[], collector:{total:0,from:[],flagged:false,frozen:false}, clawed:0,
   households:RAW.map(r=>({id:r[0],zone:r[1],members:r[2],category:r[3],prior:r[4],status:r[5]||"active",reason:r[6]||"",verified:false,balance:0,forwarded:0,flow:[],notes:[],seen:0,unread:0,offline:false}))
 };}
@@ -505,7 +502,7 @@ function renderFraud(){
 
 /* ---------------------------------------------------------------- controls */
 function defaultLevels(hz){const L=RULES.hazards[hz].levels, n=L.length-1, pick=i=>L[Math.max(Math.min(i,n),0)][0];
-  return {"JP-17-201":pick(0),"JP-17-202":pick(1),"JP-17-204":pick(n-1),"JP-17-205":pick(n),"JP-17-463":pick(n-2),"JP-13-101":""};}
+  return {"JP-27-104":pick(0),"JP-27-107":pick(1),"JP-27-125":pick(n-1),"JP-27-108":pick(n),"JP-27-113":pick(n-2),"JP-13-108":""};}
 function buildControls(){
   const hz=$("#hazards"); hz.textContent="";
   for(const k in RULES.hazards){const b=document.createElement("button"); b.className="btn small"+(k===S.hazard?" on":""); b.textContent=RULES.hazards[k].label;
@@ -698,7 +695,7 @@ function tick(now){
     if(due.length){const per={};
       for(const e of due){e.state="cancelled"; const p=G.hh[e.hid], v=G.vault[e.layer]; notify(S.households.find(h=>h.id===e.hid),"warn",`${fmt(e.amount)} RLUSD from the ${RULES.donors[e.layer].label} donor was not claimed in time and went back to the donor.`); fly(p.cx,p.cy,v.px,v.py,{color:RULES.donors[e.layer].color,r:3.5,dur:900,bend:-.08}); per[e.layer]=per[e.layer]||{n:0,t:0}; per[e.layer].n++; per[e.layer].t+=e.amount;}
       for(const L in per) logTx("EscrowCancel",`${RULES.donors[L].label} window closed: ${per[L].n} unclaimed escrow${per[L].n>1?"s":""} cancelled, ${fmt(per[L].t)} RLUSD back to the donor and re-deposited in the vault.`,{layer:L,n:per[L].n});
-      if(!S.busy) caption(`${RULES.donors[Object.keys(per)[0]].label} window closed. Unclaimed money goes back to the donor that funded it, by itself.`,"good");
+      if(!S.busy) caption(`${RULES.donors[Object.keys(per)[0]].label} window closed. The expired escrows are cancelled on the ledger and the unclaimed money goes back to the donor that funded it.`,"good");
       setStep(5); renderStats(); if(S.selected&&!S.meshing) renderInspector();
       if(!S.escrows.some(e=>e.state==="open")){S.clockOn=false; if(!S.busy) caption("Every escrow has ended one of two ways: paid to a verified household, or returned to its donor. Run the audit to re-check.","good");}
     }
@@ -720,15 +717,15 @@ async function audit(){
 
 /* ---------------------------------------------------------------- guided demo */
 async function tour(){
-  resetAll(); S.touring=true; S.hazard="earthquake"; S.levels=defaultLevels("earthquake"); buildControls(); setAgentSources(); $("#scenario").value="faulty_sensor"; $("#scenarioHint").textContent=SCEN_HINT.faulty_sensor; S.busy=true; render();
+  resetAll(); S.touring=true; S.hazard="typhoon"; S.levels=defaultLevels("typhoon"); buildControls(); setAgentSources(); $("#scenario").value="faulty_sensor"; $("#scenarioHint").textContent=SCEN_HINT.faulty_sensor; S.busy=true; render();
   try{
-    caption("Guided demo. An earthquake hits the Noto peninsula. One of the three sensors is broken.","live"); await sleep(2600);
+    caption("Guided demo. A typhoon makes landfall on Osaka Bay. One of the three sources is broken.","live"); await sleep(2600);
     select(2); await sleep(400);
     await runDisaster(); caption("Every household is told on its phone: who gave, how much, and by when. This is household #2.","good"); await sleep(3200);
     const pick=(zone,fn)=>S.households.find(h=>h.zone===zone&&S.escrows.some(e=>e.hid===h.id&&e.state==="open")&&(!fn||fn(h)));
-    let h=pick("JP-17-204",x=>x.category!=="none"); select(h.id); await sleep(900); await claimOnline(h); await sleep(2600);
-    h=pick("JP-17-205"); select(h.id); await sleep(900); await claimWrong(h); await sleep(2800);
-    h=pick("JP-17-463"); select(h.id); await sleep(900); await claimOffline(h); await sleep(2800);
+    let h=pick("JP-27-125",x=>x.category!=="none"); select(h.id); await sleep(900); await claimOnline(h); await sleep(2600);
+    h=pick("JP-27-108"); select(h.id); await sleep(900); await claimWrong(h); await sleep(2800);
+    h=pick("JP-27-113"); select(h.id); await sleep(900); await claimOffline(h); await sleep(2800);
     caption("Now time passes. Each donor layer has its own window: 60, 120 and 180 seconds here, days in production.","live"); S.speed=20; renderControls();
     while(S.escrows.some(e=>e.state==="open")) await sleep(400);
     S.speed=1; await sleep(1600); await audit(); await sleep(600);

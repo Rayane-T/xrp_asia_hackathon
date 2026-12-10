@@ -11,6 +11,7 @@
   {% for d in disasters %}
   <div class="event">
     <p><b>{{ d.id }}</b> {% if d.simulated %}<span class="sim">simulated</span>{% endif %} <span class="muted">{{ d.hazard }} · {{ d.reviews }} review{{ "" if d.reviews == 1 else "s" }} · {{ d.escrows }} escrows{% if d.topups %} ({{ d.topups }} top-ups){% endif %} · latest attestation</span> {{ m.tx(d.attestation_hash, explorer) }}</p>
+    {% if d.overlap %}<p><span class="tag inform">overlap</span> {{ d.overlap }}</p>{% endif %}
     <table>
       <tr><th>When</th><th>Review</th><th>Decision</th><th>Reason</th><th class="num">Signed by</th><th class="num">Escrows</th></tr>
       {% for r in d.timeline %}<tr><td class="muted">{{ r.at.strftime("%H:%M:%S") }}</td><td>{{ r.label }}</td>
@@ -56,7 +57,7 @@
     {% endif %}
   </div>
   {% else %}<p class="muted">No disaster attested yet.</p>{% endfor %}
-  <p class="muted">Aid follows the evidence. The first attestation is made in minutes from the instruments. Then, each time a batch of ground reports arrives, the three agents review the disaster with every report received so far and decide: no change (signed, no money moves), top up (a zone crosses into a higher tier; each household receives the difference), or hold (reports more than {{ review.hold_gap }} points above the instruments, or a jump of {{ review.hold_tier_jump }} tiers). A hold goes to the council of {{ review.council.members|length }} parties: their agents debate, then {{ review.council.quorum }} parties must sign the same outcome on the ledger. Reviews follow a fixed rhythm and stop at the closing date. Aid already granted is never taken back.</p>
+  <p class="muted">Aid follows the evidence. The first attestation is made in minutes from the instruments. Then, each time a batch of ground reports arrives, the three agents review the disaster with every report received so far and decide: no change (signed, no money moves), top up (a zone crosses into a higher tier; each household receives the difference), or hold (reports more than {{ review.hold_gap }} points above the instruments, or a jump of {{ review.hold_tier_jump }} tiers). A hold goes to the council of {{ review.council.members|length }} parties: their agents debate, then {{ review.council.quorum }} parties must sign the same outcome on the ledger. Reviews follow a fixed rhythm and stop at the closing date. Aid already granted is never taken back. When a second disaster reaches a household whose aid from an earlier one is still running, it is not paid twice: it receives what the new disaster gives, with the repeat top-up, less what it already holds.</p>
 </section>
 <section>
   <h2>Oracle agents: latest decision {% if protocol_disaster %}<span class="muted">{{ protocol_disaster }}</span>{% endif %}</h2>

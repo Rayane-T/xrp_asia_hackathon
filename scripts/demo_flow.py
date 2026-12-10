@@ -1,11 +1,14 @@
-"""Checkpoints 3 and 4 end to end, from the command line (no dashboard needed).
+"""The whole flow from the command line, on the ledger (no dashboard needed).
 
-  1. three agents score a simulated earthquake; two co-sign the on-chain attestation,
-     which triggers one escrow per household per donor layer
-  2. one household claims; its escrows are finished
-  3. everything else expires; the keeper cancels and re-deposits into the vault
+  1. a simulated typhoon makes landfall on Osaka Bay: three agents score it, two co-sign the
+     on-chain attestation, which triggers one escrow per household per donor layer
+  2. one household claims: refused before the ID check, paid after it
+  3. a flood follows while the typhoon's aid is still running, on two of the same wards: the
+     households already reached are not paid twice, they receive the difference or nothing
+  4. everything unclaimed expires; the keeper cancels each escrow on the ledger (EscrowCancel)
+     and re-deposits the refund into the vault
 
-Usage:  python scripts/demo_flow.py [--claim HOUSEHOLD_ID]
+Usage:  python scripts/demo_flow.py [--claim HOUSEHOLD_ID] [--no-flood]
 Needs:  scripts/bootstrap.py run first, Postgres up.
 """
 import argparse
@@ -36,21 +39,23 @@ def positions(ks: KeyStore) -> None:
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--claim", type=int, default=None)
+    parser.add_argument("--no-flood", action="store_true", help="skip the second, overlapping disaster")
     args = parser.parse_args()
     db.require()
     ks = KeyStore()
     ks.require("Issuer", "OracleCommittee", "IdentityBridge", *LAYERS)
-    disaster = f"EQ-SIM-{int(time.time())}"
+    disaster = f"TY-SIM-{int(time.time())}"
     settings = get_settings()
     rules = rules_engine.load_rules(settings.rules_path)
-    shindo = {"JP-17-201": "6+", "JP-17-202": "6-", "JP-17-204": "5-"}
+    rules_hash = rules_engine.rules_hash(settings.rules_path)
+    wind = {"JP-27-104": "47", "JP-27-107": "38", "JP-27-125": "29"}   # m/s, strongest on the north shore
 
     print("donor positions before"); positions(ks)
-    print(f"simulated earthquake {disaster}, shindo per zone {shindo}")
+    print(f"simulated typhoon {disaster}, maximum sustained wind per ward (m/s) {wind}")
     started = time.time()
-    readings = simulate.event("earthquake", shindo, rules)
-    att = attest.attest(disaster, "earthquake", readings, rules["hazards"]["earthquake"]["weights"],
-                        rules_engine.rules_hash(settings.rules_path), simulated=True)
+    readings = simulate.event("typhoon", wind, rules, seed=disaster)
+    att = attest.attest(disaster, "typhoon", readings, rules["hazards"]["typhoon"]["weights"],
+                        rules_hash, simulated=True)
     if not att["attested"]:
         print("  no attestation:", att["reason"]); return 1
     print(f"  attested by {att['signers']} (2 of 3 needed), scores {att['scores']}")
@@ -91,18 +96,46 @@ def main() -> int:
         print("    ERROR: nothing was released to the verified household (escrows already expired?)")
         return 1
 
-    last = db.one("SELECT max(cancel_after) AS t FROM allocations WHERE disaster_id = %s AND state = 'open'",
-                  (disaster,))["t"]
+    both = [disaster]
+    if not args.no_flood:
+        flood = f"FL-SIM-{int(time.time())}"
+        rain = {"JP-27-107": "300", "JP-27-125": "450"}   # mm in 24 h: tier 2 again in Minato, tier 3 in Suminoe
+        print(f"simulated flood {flood} while the typhoon's aid is still running, rain per ward (mm in 24 h) {rain}")
+        readings = simulate.event("flood", rain, rules, seed=flood)
+        second = attest.attest(flood, "flood", readings, rules["hazards"]["flood"]["weights"], rules_hash,
+                               simulated=True)
+        if not second["attested"]:
+            print("  no attestation:", second["reason"]); return 1
+        print(f"  attested by {second['signers']}, scores {second['scores']}")
+        print(f"  {xc.explorer_tx(second['hash'])}")
+        summary = engine.run_from_attestation(second["hash"])
+        overlap = summary["overlap"]
+        print(f"  {overlap['households']} households already held aid from the typhoon: {overlap['difference']} "
+              f"receive the difference, {overlap['covered']} are already covered and receive nothing more")
+        print(f"  {summary['created']} escrows created ({summary['failed']} failed)  {summary['layers']}")
+        held = db.query(
+            "SELECT a.household_id, a.layer, sum(a.amount) AS total FROM allocations a "
+            "WHERE a.disaster_id = ANY(%s) AND a.state IN ('open', 'released') "
+            "GROUP BY a.household_id, a.layer", ([disaster, flood],))
+        caps = {layer: cfg["household_cap"] for layer, cfg in rules["donors"].items()}
+        if any(r["total"] > caps[r["layer"]] for r in held):
+            print("    ERROR: a household holds more than a donor's cap across the two disasters"); return 1
+        print("  no household holds more than a donor's cap across the two disasters")
+        both.append(flood)
+
+    last = db.one("SELECT max(cancel_after) AS t FROM allocations WHERE disaster_id = ANY(%s) AND state = 'open'",
+                  (both,))["t"]
     wait = max(0, int(last or 0) - xc.ledger_time())
-    print(f"waiting for the remaining escrows to expire (up to {wait // 60 + 1} min); the keeper returns them to the pool")
-    while db.one("SELECT count(*) AS n FROM allocations WHERE disaster_id = %s AND state = 'open'",
-                 (disaster,))["n"]:
+    print(f"waiting for the remaining escrows to expire (up to {wait // 60 + 1} min); "
+          "the keeper cancels each one on the ledger and returns the refund to the pool")
+    while db.one("SELECT count(*) AS n FROM allocations WHERE disaster_id = ANY(%s) AND state = 'open'",
+                 (both,))["n"]:
         for item in keeper.sweep():
             print(f"    expired: {item['amount']} RLUSD back to {item['layer']}")
         time.sleep(3)
     print("donor positions after"); positions(ks)
     states = db.query("SELECT state, count(*) AS n, sum(amount) AS total FROM allocations "
-                      "WHERE disaster_id = %s GROUP BY state", (disaster,))
+                      "WHERE disaster_id = ANY(%s) GROUP BY state", (both,))
     print("  ", {r["state"]: (r["n"], str(r["total"])) for r in states})
     return 0
 

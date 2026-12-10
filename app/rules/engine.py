@@ -20,7 +20,7 @@ CENT = Decimal("0.01")
 @dataclass(frozen=True)
 class Household:
     household_hash: str  # salted hash; the only household identifier that leaves the database
-    zone_code: str  # for example JP-17-201
+    zone_code: str  # for example JP-27-104 (Konohana ward, Osaka)
     members: int
     category: str  # elderly | child | disabled | none
     prior_disasters: int = 0
@@ -86,9 +86,12 @@ def allocate(
 ) -> List[Allocation]:
     """One allocation per donor layer whose conditions the household meets.
 
-    `now` is the ledger close time (Ripple epoch). `already_allocated` maps a layer
-    to what this household already received from it in the same programme, so the
-    household cap holds across tranches and overlapping disasters.
+    `now` is the ledger close time (Ripple epoch). `already_allocated` maps a layer to what
+    this household still holds from it under grants of other disasters whose spending window
+    is running. Two disasters that overlap are not two payments: the household is entitled to
+    the amount this disaster gives it, with the repeat top-up because it was hit twice, and
+    receives only what the running grants do not already cover. The household cap bounds the
+    whole, across tranches and overlapping disasters.
     """
     if household.members < 1:
         raise ValueError("a household has at least one member")
@@ -97,7 +100,8 @@ def allocate(
     if tier == 0:
         return []
     factor = household_factor(household.members, rules)
-    topup = Decimal(1) + (Decimal(str(rules["repeat_topup"])) if household.prior_disasters >= 1 else 0)
+    hit_before = household.prior_disasters >= 1 or any(Decimal(v) > 0 for v in already.values())
+    topup = Decimal(1) + (Decimal(str(rules["repeat_topup"])) if hit_before else 0)
     demo = bool(rules.get("demo_time_scale"))
 
     out: List[Allocation] = []
@@ -109,8 +113,8 @@ def allocate(
         if not _who_ok(cfg["who"], household.category):
             continue
         wanted = Decimal(str(cfg["base_grant"])) * multiplier * factor * topup
-        room = Decimal(str(cfg["household_cap"])) - Decimal(already.get(layer, 0))
-        amount = min(wanted, room).quantize(CENT, rounding=ROUND_DOWN)
+        entitled = min(wanted, Decimal(str(cfg["household_cap"])))
+        amount = (entitled - Decimal(already.get(layer, 0))).quantize(CENT, rounding=ROUND_DOWN)
         if amount <= 0:
             continue
         window = cfg["window"]

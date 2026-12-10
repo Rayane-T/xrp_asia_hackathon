@@ -1,13 +1,15 @@
 """Instrument data: the one place where an outside data provider plugs in.
 
 The only provider is wellbian (Wellbian Labs, "Weather Data Market", https://weathermarket.io/docs).
-It serves weather for a catalogue of cities, each tied to one airport station. It has no seismic
-data, and its cities are not the registry's zones, so only what rules.yaml declares can be read:
+It serves weather for a catalogue of cities, each tied to one airport station. Its cities are
+not the registry's zones, so only what rules.yaml declares can be read:
 
-    hazards.<hazard>.instrument     which measure answers this hazard: wind or wbgt. A hazard
-                                    without it (earthquake, flood) cannot be read from wellbian.
+    hazards.<hazard>.instrument     which measure answers this hazard: wind (typhoon) or wbgt
+                                    (heatwave). A hazard without it (flood) cannot be read.
     oracle.instruments.zones        zone -> {city, station}: the catalogue city and the ICAO
                                     station that stand for a zone. A zone left out is not read.
+                                    Several zones can share a city: the wards on Osaka Bay are
+                                    all read as Osaka, station RJBB (Kansai International).
 
 The two instrument roles read two different products of the provider:
 
@@ -178,18 +180,25 @@ def instrument_evidence(hazard: str, zones: Iterable[str], rules: Mapping[str, A
     basis: Dict[str, Dict[str, Any]] = {
         "primary": {"provider": PROVIDER, "product": "consensus", "measure": measure, "values": {}, "runs": {}},
         "confirm": {"provider": PROVIDER, "product": "station record", "measure": measure, "values": {}, "records": {}}}
+    consensus_of: Dict[str, Dict[str, Any]] = {}             # one call per city and per station,
+    record_of: Dict[str, Tuple[str, Dict[str, Any]]] = {}    # however many zones they stand for
     try:
         for zone in covered:
             city, station = places[zone]["city"], places[zone]["station"]
-            consensus = _get(client, path, {"city": city}, headers)
+            if city not in consensus_of:
+                consensus_of[city] = _get(client, path, {"city": city}, headers)
+            consensus = consensus_of[city]
             value = _consensus_value(consensus, city, measure)
             if value is not None:
                 readings["primary"][zone] = fusion.measure_subscore(hazard, value, rules)
                 basis["primary"]["values"][zone] = value
                 basis["primary"]["runs"][zone] = _consensus_run(consensus, city)
-            today = _get(client, f"/api/v1/station/{station}").get("stationToday")
-            if isinstance(today, str) and today:
-                record = _get(client, f"/api/v1/station/{station}/{today}")
+            if station not in record_of:
+                today = _get(client, f"/api/v1/station/{station}").get("stationToday")
+                record_of[station] = ((today, _get(client, f"/api/v1/station/{station}/{today}"))
+                                      if isinstance(today, str) and today else ("", {}))
+            today, record = record_of[station]
+            if today:
                 value = _station_value(record, measure)
                 if value is not None:
                     readings["confirm"][zone] = fusion.measure_subscore(hazard, value, rules)

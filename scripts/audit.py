@@ -18,7 +18,9 @@ operator followed the published rules:
      is paid only by a review that raised the tier of that zone;
   C. the donor layer was allowed to pay there and at that tier; the amount is within
      what the rules can produce; one household never holds more than the layer's cap
-     across overlapping grants, and is never paid twice for one disaster;
+     across overlapping grants, is never paid twice for one disaster, and is not paid
+     in full by two disasters that overlap (together they stay within what the highest
+     tier among them can give);
   D. the expiry (CancelAfter) matches the layer's published window;
   E. no token left a donor account by any road other than an escrow or the pool vault
      (direct payments, offers, checks, another vault: all flagged);
@@ -460,10 +462,19 @@ def audit(ledger: Ledger, rules: Dict[str, Any], rules_hash: str, addresses: Dic
             granted[(memo.get("d"), household)] += value
             if granted[(memo.get("d"), household)] > largest_grant(layer, tier, rules):
                 flag("C", f"stages add up to {granted[(memo.get('d'), household)]}, more than tier {tier} allows")
-            running = sum(e["value"] for e in per_household[household] if e["until"] > int(tx["date"])) + value
+            # Grants whose spending windows overlap, whatever the disaster: never more than the cap,
+            # and never two disasters paid in full. Together they stay within what the highest of
+            # their tiers can give one household.
+            current = [e for e in per_household[household] if e["until"] > int(tx["date"])]
+            running = sum(e["value"] for e in current) + value
             if running > Decimal(str(layer["household_cap"])):
                 flag("C", f"household holds {running} across overlapping grants, cap {layer['household_cap']}")
-            per_household[household].append({"value": value, "until": tx["CancelAfter"]})
+            highest = max([tier] + [e["tier"] for e in current])
+            if {e["disaster"] for e in current} - {memo.get("d")} and running > largest_grant(layer, highest, rules):
+                flag("C", f"household holds {running} across overlapping disasters, more than tier {highest} "
+                          f"allows ({largest_grant(layer, highest, rules)}): a disaster was paid twice")
+            per_household[household].append({"value": value, "until": tx["CancelAfter"], "tier": tier,
+                                             "disaster": memo.get("d")})
 
         layers_report[layer_name] = {
             "address": address, "escrows": sum(counts.values()),

@@ -33,7 +33,7 @@ def fresh():
     ks = KeyStore()
     bridge = ks.address("IdentityBridge")
     disaster = f"ID-{int(time.time())}"
-    engine.run(disaster, "earthquake", {"JP-17-202": 85, "JP-17-204": 85, "JP-17-205": 85, "JP-17-463": 85},
+    engine.run(disaster, "typhoon", {"JP-27-107": 85, "JP-27-125": 85, "JP-27-108": 85, "JP-27-113": 85},
                attestation_hash="AA" * 32, simulated=True)
     for row in db.query("SELECT * FROM allocations WHERE disaster_id = %s AND state = 'open' ORDER BY id",
                         (disaster,)):

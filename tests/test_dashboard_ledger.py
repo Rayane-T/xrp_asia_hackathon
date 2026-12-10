@@ -30,7 +30,7 @@ def _ready() -> bool:
 
 
 pytestmark = pytest.mark.skipif(not _ready(), reason="needs a node, Postgres and bootstrap")
-ZONE = "JP-17-204"  # Wajima: enough households, and the prefecture layer pays there
+ZONE = "JP-27-125"  # Suminoe: enough households, and the prefecture layer pays there
 
 
 @pytest.fixture()
@@ -75,9 +75,9 @@ def _wait_for_next_review(disaster_id: str) -> None:
 
 
 def test_a_whole_demo_through_the_dashboard(client):
-    # ---- coordinator: a simulated earthquake, started from the form
+    # ---- coordinator: a simulated typhoon, started from the form
     before = set(main._jobs)
-    r = client.post("/sim/disaster", data={"hazard": "earthquake", "scenario": "normal", f"zone_{ZONE}": "5-"})
+    r = client.post("/sim/disaster", data={"hazard": "typhoon", "scenario": "normal", f"zone_{ZONE}": "29"})
     assert r.status_code == 303
     disaster_id = (set(main._jobs) - before).pop()
     status = _job(disaster_id, r"escrows created|no attestation")

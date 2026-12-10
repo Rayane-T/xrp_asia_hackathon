@@ -19,6 +19,7 @@ sys.path.insert(0, str(ROOT))
 import psycopg  # noqa: E402
 from psycopg import sql  # noqa: E402
 
+from app import registry  # noqa: E402
 from app.config import get_settings  # noqa: E402
 from app.oracle import intake  # noqa: E402
 from app.rules import engine as rules_engine  # noqa: E402
@@ -42,6 +43,7 @@ def main() -> int:
     except psycopg.OperationalError as exc:
         raise SystemExit(f"The database is not reachable as its owner: {exc}\n"
                          "Start it with:  docker compose up -d db")
+    registry.require_current()  # a database from before the typhoon scenario is recreated, not upgraded
     with conn:
         for path in ADDED:
             conn.execute(path.read_text())

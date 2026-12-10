@@ -13,7 +13,7 @@ from app.oracle import cycle, field, intake, review
 from app.rules import engine as rules_engine
 from app.secrets_store import KeyStore, generate_key
 
-ZONE, OTHER = "JP-17-204", "JP-17-205"
+ZONE, OTHER = "JP-27-125", "JP-27-108"
 MODERATE = "Several roofs damaged and the main road is blocked. Some families need help."
 SEVERE = "Most houses are uninhabitable across the entire district, families evacuated, no water."
 EXTREME = "Whole blocks collapsed everywhere near the port. People are trapped and several are dead."
@@ -38,16 +38,16 @@ def disaster(tmp_path, monkeypatch):
     monkeypatch.setenv("SECRETS_KEY", generate_key())
     rules = rules_engine.load_rules(get_settings().rules_path)
     assert len(intake.ensure_keys(KeyStore(), rules)) == 3 and intake.ensure_keys(KeyStore(), rules) == []
-    disaster_id = f"EQ-T{uuid.uuid4().hex[:10].upper()}"
-    for code, name in ((ZONE, "Wajima"), (OTHER, "Suzu"), ("JP-17-201", "Kanazawa")):
-        db.execute("INSERT INTO zones (zone_code, name, prefecture) VALUES (%s, %s, 'JP-17') ON CONFLICT DO NOTHING",
+    disaster_id = f"TY-T{uuid.uuid4().hex[:10].upper()}"
+    for code, name in ((ZONE, "Suminoe"), (OTHER, "Taisho"), ("JP-27-104", "Konohana")):
+        db.execute("INSERT INTO zones (zone_code, name, prefecture) VALUES (%s, %s, 'JP-27') ON CONFLICT DO NOTHING",
                    (code, name))
-    db.execute("INSERT INTO disasters (id, hazard, attestation_hash, rules_hash, simulated) VALUES (%s, 'earthquake', %s, 'rh', true)",
+    db.execute("INSERT INTO disasters (id, hazard, attestation_hash, rules_hash, simulated) VALUES (%s, 'typhoon', %s, 'rh', true)",
                (disaster_id, "AB" * 32))
     for seq, (sender, role) in enumerate((("AgentA", "primary"), ("AgentB", "confirm"))):
         db.execute("INSERT INTO oracle_messages (disaster_id, seq, performative, sender, content, signature) "
                    "VALUES (%s, %s, 'INFORM', %s, %s, 'sig')",
-                   (disaster_id, seq, sender, json.dumps({"hazard": "earthquake", "role": role,
+                   (disaster_id, seq, sender, json.dumps({"hazard": "typhoon", "role": role,
                                                           "subscores": {ZONE: 50.0, OTHER: 50.0}})))
     return disaster_id
 
@@ -72,7 +72,7 @@ def test_a_report_is_stored_signed_and_its_score_is_kept_with_the_scorers_answer
 
 @pytest.mark.parametrize("agent,zone,text,why", [
     ("Field-Nobody", ZONE, MODERATE, "not an accredited"),
-    ("Field-Sato", "JP-17-201", MODERATE, "not part of this disaster"),
+    ("Field-Sato", "JP-27-104", MODERATE, "not part of this disaster"),
     ("Field-Sato", ZONE, "too short", "at least"),
     ("Field-Sato", ZONE, "x" * 2001, "at most"),
 ])
@@ -84,7 +84,7 @@ def test_reports_that_are_refused_leave_no_trace(disaster, agent, zone, text, wh
 
 def test_a_report_for_a_disaster_that_was_never_attested_is_refused(disaster):
     with pytest.raises(ValueError, match="no attested disaster"):
-        intake.receive("EQ-NOSUCHDISASTER", ZONE, "Field-Sato", MODERATE)
+        intake.receive("TY-NOSUCHDISASTER", ZONE, "Field-Sato", MODERATE)
 
 
 def test_a_report_nobody_can_score_is_kept_as_unusable_and_makes_no_reading(disaster):

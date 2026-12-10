@@ -10,7 +10,7 @@ NOW = 800_000_000
 
 
 def hh(**kw):
-    base = dict(household_hash="h", zone_code="JP-17-201", members=1, category="none", prior_disasters=0)
+    base = dict(household_hash="h", zone_code="JP-27-104", members=1, category="none", prior_disasters=0)
     base.update(kw)
     return Household(**base)
 
@@ -59,10 +59,10 @@ def test_ngo_needs_tier2_and_a_protected_category():
 
 
 def test_prefecture_layer_only_pays_in_its_own_prefecture():
-    a = by_layer(allocate(hh(zone_code="JP-13-101"), 85, RULES, NOW))
+    a = by_layer(allocate(hh(zone_code="JP-13-108"), 85, RULES, NOW))
     assert "PREFECTURE" not in a and "NATIONAL" in a
-    # A prefix that merely looks similar must not match (JP-170 is not JP-17).
-    assert "PREFECTURE" not in by_layer(allocate(hh(zone_code="JP-170-001"), 85, RULES, NOW))
+    # A prefix that merely looks similar must not match (JP-270 is not JP-27).
+    assert "PREFECTURE" not in by_layer(allocate(hh(zone_code="JP-270-001"), 85, RULES, NOW))
 
 
 def test_national_layer_does_not_pay_abroad():
@@ -81,6 +81,26 @@ def test_cap_holds_across_tranches():
     assert "NGO" not in second  # nothing left under the cap
     partial = by_layer(allocate(hh(category="elderly"), 85, RULES, NOW, {"NGO": Decimal("450")}))
     assert partial["NGO"].amount == Decimal("150.00")
+
+
+def test_a_second_overlapping_disaster_pays_the_difference_not_a_second_grant():
+    # A typhoon at tier 2 gave this household 750 from the national layer (500 x 1.5) and 300 from
+    # the prefecture. While those grants are running, a flood reaches the same household.
+    held = {"NATIONAL": Decimal("750"), "PREFECTURE": Decimal("300")}
+    # Same tier: hit twice, so the 20% repeat top-up applies, and only the difference is paid.
+    same = by_layer(allocate(hh(), 65, RULES, NOW, held))
+    assert same["NATIONAL"].amount == Decimal("150.00")      # 750 x 1.2 = 900, less the 750 held
+    assert same["PREFECTURE"].amount == Decimal("60.00")     # 300 x 1.2 = 360, less the 300 held
+    # A weaker second disaster adds nothing: 500 x 1.0 x 1.2 = 600 is already covered.
+    assert allocate(hh(), 45, RULES, NOW, held) == []
+    # A stronger one tops up to its own amount: 500 x 2.0 x 1.2 = 1200, less the 750 held.
+    assert by_layer(allocate(hh(), 85, RULES, NOW, held))["NATIONAL"].amount == Decimal("450.00")
+    # Whatever the order of the two disasters, the household never holds more than the cap.
+    big = hh(members=5, prior_disasters=1)
+    first = by_layer(allocate(big, 85, RULES, NOW))["NATIONAL"].amount
+    assert first == Decimal("2000.00") and "NATIONAL" not in by_layer(allocate(big, 85, RULES, NOW, {"NATIONAL": first}))
+    # A layer that holds nothing for this household pays its grant, with the top-up.
+    assert by_layer(allocate(hh(category="child"), 65, RULES, NOW, held))["NGO"].amount == Decimal("540.00")
 
 
 def test_amounts_never_negative_or_zero():

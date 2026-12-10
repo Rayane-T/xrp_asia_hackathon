@@ -44,14 +44,14 @@ def test_mules_forwarding_to_a_collector_are_flagged_frozen_and_clawed_back():
     # Wait until earlier grants in the zone have run their course, so the caps are free again.
     deadline = time.time() + 90
     while db.one("SELECT count(*) AS n FROM allocations a JOIN households h ON h.id = a.household_id "
-                 "WHERE h.zone_code = 'JP-13-101' AND a.cancel_after > %s", (xc.ledger_time(),))["n"]:
+                 "WHERE h.zone_code = 'JP-13-108' AND a.cancel_after > %s", (xc.ledger_time(),))["n"]:
         assert time.time() < deadline
         time.sleep(3)
-    candidates = db.query("SELECT * FROM households WHERE status = 'active' AND zone_code = 'JP-13-101' "
+    candidates = db.query("SELECT * FROM households WHERE status = 'active' AND zone_code = 'JP-13-108' "
                           "AND wallet_address IS NOT NULL ORDER BY id")
     if len(candidates) < 2:
         pytest.skip("not enough clean households left in the test zone on this ledger")
-    engine.run(f"MULE-{int(time.time())}", "earthquake", {"JP-13-101": 85}, attestation_hash="AC" * 32,
+    engine.run(f"MULE-{int(time.time())}", "typhoon", {"JP-13-108": 85}, attestation_hash="AC" * 32,
                simulated=True)
     mules = candidates[:2]
     for h in mules:  # both are genuinely verified and paid ...

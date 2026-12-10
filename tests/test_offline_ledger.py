@@ -48,7 +48,7 @@ def test_offline_claim_through_the_mesh_releases_the_escrows_and_cannot_be_repla
         gateway.enrol(h["id"], "SYN-WRONG", face_ok=True)
     ticket = gateway.enrol(h["id"], _national_id(h["household_hash"]), face_ok=True)  # online, ID checked
     disaster = f"OFF-{int(time.time())}"
-    engine.run(disaster, "earthquake", {h["zone_code"]: 85}, attestation_hash="0F" * 32, simulated=True)
+    engine.run(disaster, "typhoon", {h["zone_code"]: 85}, attestation_hash="0F" * 32, simulated=True)
     # Any open grant counts: an earlier run may already hold this household's cap.
     rows = db.query("SELECT * FROM allocations WHERE household_id = %s AND state = 'open' AND cancel_after > %s",
                     (h["id"], xc.ledger_time() + 30))

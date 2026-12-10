@@ -16,10 +16,11 @@
 <section>
   <h2>Your grants</h2>
   <table>
-    <tr><th>Donor</th><th class="num">Amount</th><th>State</th><th>Expires in</th><th>Transactions</th></tr>
-    {% for g in grants %}<tr><td>{{ g.layer|title }}</td><td class="num">{{ "{:,.2f}".format(g.amount) }}</td><td>{{ m.state(g.state) }}</td><td>{% if g.seconds_left is not none %}{{ g.seconds_left }} s{% endif %}</td><td>{{ m.tx(g.create_hash, explorer) }} {{ m.tx(g.finish_hash, explorer) }} {{ m.tx(g.cancel_hash, explorer) }}</td></tr>
-    {% else %}<tr><td colspan="5" class="muted">No aid waiting.</td></tr>{% endfor %}
+    <tr><th>Disaster</th><th>Donor</th><th class="num">Amount</th><th>State</th><th>Expires in</th><th>Transactions</th></tr>
+    {% for g in grants %}<tr><td>{{ g.disaster_id }}{% if g.tranche > 1 %} <span class="muted">top-up</span>{% endif %}</td><td>{{ g.layer|title }}</td><td class="num">{{ "{:,.2f}".format(g.amount) }}</td><td>{{ m.state(g.state) }}</td><td>{% if g.seconds_left is not none %}{{ g.seconds_left }} s{% endif %}</td><td>{{ m.tx(g.create_hash, explorer) }} {{ m.tx(g.finish_hash, explorer) }} {{ m.tx(g.cancel_hash, explorer) }}</td></tr>
+    {% else %}<tr><td colspan="6" class="muted">No aid waiting.</td></tr>{% endfor %}
   </table>
+  <p class="muted">Two disasters that reach you while aid is still running are not two payments: the second pays only what the first does not already cover.</p>
 </section>
 {% if mesh %}
 <section>

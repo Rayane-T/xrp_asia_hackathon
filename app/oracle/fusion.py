@@ -37,8 +37,6 @@ def level_subscore(hazard: str, key: str, rules: Mapping) -> float:
     """Sub-score for one of the hazard's named levels. An unknown level scores 0."""
     for level in rules["hazards"][hazard]["levels"]:
         if str(level["key"]) == str(key):
-            if "score" in level:
-                return float(level["score"])
             return measure_subscore(hazard, level["value"], rules)
     return 0.0
 

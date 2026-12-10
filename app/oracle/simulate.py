@@ -25,10 +25,10 @@ def event(hazard: str, zone_level: Mapping[str, str], rules: Mapping, drop_agent
     return _readings(truth, drop_agent, scenario, seed)
 
 
-def earthquake(zone_shindo: Mapping[str, str], rules: Mapping, drop_agent: str = "",
-               scenario: str = "normal", seed: Optional[str] = None) -> Dict[str, Dict[str, float]]:
-    """zone_shindo: zone -> shindo ('5-', '5+', '6-', '6+', '7')."""
-    return event("earthquake", zone_shindo, rules, drop_agent, scenario, seed)
+def typhoon(zone_wind: Mapping[str, str], rules: Mapping, drop_agent: str = "",
+            scenario: str = "normal", seed: Optional[str] = None) -> Dict[str, Dict[str, float]]:
+    """zone_wind: zone -> maximum sustained wind in m/s, one of the typhoon's levels ('29' to '54')."""
+    return event("typhoon", zone_wind, rules, drop_agent, scenario, seed)
 
 
 def _readings(truth: Mapping[str, float], drop_agent: str, scenario: str,
@@ -58,7 +58,7 @@ GROUND_REPORTS = {  # a new batch of field reports, compared with what the instr
     "confirm": ("New reports confirm the instruments", 0.0),
     "worse": ("New reports: damage worse than measured", 28.0),
     # A sudden flood of alarming reports, four times everything received before: the pattern a
-    # hold exists for. It may be a real second shock, or someone trying to push payments up.
+    # hold exists for. It may be a real second blow (the surge after the wind), or someone trying to push payments up.
     "far_worse": ("A flood of new reports: far worse than measured (held for the council)", 60.0),
     "lighter": ("New reports: damage lighter than measured", -25.0),
 }

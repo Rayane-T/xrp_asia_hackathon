@@ -82,6 +82,7 @@ def main() -> int:
     log(f"network: {settings.network}  node: {settings.rpc_url}")
     if settings.database_url:
         db.require()  # before any ledger transaction, so a run is never left half done
+        registry.require_current()
 
     log("accounts")
     wallets = {name: ensure_account(ks, name) for name in SYSTEM_ACCOUNTS}

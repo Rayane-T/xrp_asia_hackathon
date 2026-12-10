@@ -73,13 +73,16 @@ def run(
         ).fetchall()
 
         pending: Dict[str, List[dict]] = defaultdict(list)  # donor account name -> allocation rows
+        overlap = {"households": 0, "difference": 0, "covered": 0}  # households another running disaster already reached
         for h in households:
             taken = conn.execute(
-                # Overlapping disasters share one cap: count what is still locked, and what
-                # was paid out by a grant whose spending window has not ended yet.
+                # Overlapping disasters are not paid twice: count what is being created, and what
+                # is locked or was paid out by a grant whose spending window has not ended yet (an
+                # escrow past its expiry can no longer be paid, even before the keeper cancels it).
+                # The rules give this disaster's amount less that (app/rules/engine.py, allocate).
                 "SELECT layer, COALESCE(sum(amount), 0) AS total FROM allocations "
-                "WHERE household_id = %s AND (state IN ('pending', 'open') "
-                "OR (state = 'released' AND cancel_after > %s)) GROUP BY layer",
+                "WHERE household_id = %s AND (state = 'pending' "
+                "OR (state IN ('open', 'released') AND cancel_after > %s)) GROUP BY layer",
                 (h["id"], now),
             ).fetchall()
             already = {r["layer"]: Decimal(r["total"]) for r in taken}
@@ -93,12 +96,14 @@ def run(
                     (h["id"], disaster_id)).fetchall()}
                 running = {r["layer"]: Decimal(r["total"]) for r in conn.execute(
                     "SELECT layer, COALESCE(sum(amount), 0) AS total FROM allocations "
-                    "WHERE household_id = %s AND disaster_id = %s AND (state IN ('pending', 'open') "
-                    "OR (state = 'released' AND cancel_after > %s)) GROUP BY layer",
+                    "WHERE household_id = %s AND disaster_id = %s AND (state = 'pending' "
+                    "OR (state IN ('open', 'released') AND cancel_after > %s)) GROUP BY layer",
                     (h["id"], disaster_id, now)).fetchall()}
                 already = {layer: total - running.get(layer, Decimal(0)) for layer, total in already.items()}
             household = rules_engine.Household(
                 h["household_hash"], h["zone_code"], h["members"], h["category"], h["prior_disasters"])
+            overlapping = any(total > 0 for total in already.values())
+            granted = 0
             for alloc in rules_engine.allocate(household, zone_scores[h["zone_code"]], rules, now, already):
                 amount = alloc.amount - own.get(alloc.layer, Decimal(0))
                 if amount <= 0:
@@ -115,6 +120,8 @@ def run(
                 ).fetchone()
                 if row is None:
                     continue  # already allocated for this disaster
+                granted += 1
+                row["_overlap"] = overlapping
                 row["_memo"] = {
                     "d": disaster_id, "l": alloc.layer, "p": "base-grant" if revision == 1 else "top-up",
                     "z": h["zone_code"], **({"tr": revision} if revision > 1 else {}),
@@ -122,8 +129,23 @@ def run(
                     "att": attestation_hash, "sim": int(simulated),
                 }
                 pending[alloc.account].append(row)
+            if overlapping and rules_engine.tier_for(zone_scores[h["zone_code"]], rules)[0]:
+                overlap["households"] += 1
+                overlap["difference" if granted else "covered"] += 1
+                if not granted and revision == 1:
+                    conn.execute(
+                        "INSERT INTO notifications (audience, kind, body) VALUES (%s, 'overlap', %s)",
+                        (f"household:{h['id']}", f"{disaster_id} also reached your area. The aid you already hold "
+                         "from another disaster covers what it gives you: nothing is paid twice."))
+        if overlap["households"] and revision == 1:
+            conn.execute(
+                "INSERT INTO notifications (audience, kind, body) VALUES ('coordinator', 'overlap', %s)",
+                (f"{disaster_id}: {overlap['households']} households already held aid from another running "
+                 f"disaster. {overlap['difference']} receive the difference, {overlap['covered']} are already "
+                 "covered and receive nothing more.",))
 
-    summary = {"disaster": disaster_id, "households": len(households), "created": 0, "failed": 0, "layers": {}}
+    summary = {"disaster": disaster_id, "households": len(households), "created": 0, "failed": 0, "layers": {},
+               "overlap": overlap}
     for account, rows in pending.items():
         layer_wallet = ks.wallet(account)
         with db.advisory_lock(f"layer:{layer_wallet.address}"):
@@ -169,7 +191,9 @@ def run(
                     conn.execute(
                         "INSERT INTO notifications (audience, kind, body, tx_hash) VALUES (%s, %s, %s, %s)",
                         (f"household:{row['household_id']}", "aid_waiting",
-                         f"{row['amount']} RLUSD from {row['layer']} is waiting for you",
+                         f"{row['amount']} RLUSD from {row['layer']} is waiting for you"
+                         + (" (the difference with the aid you already hold from another disaster)"
+                            if row["_overlap"] else ""),
                          res["batch_hash"] or res["hash"]),
                     )
                     summary["created"] += 1

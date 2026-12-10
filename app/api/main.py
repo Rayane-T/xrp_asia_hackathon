@@ -143,6 +143,9 @@ def coordinator_fragment(request: Request):
         d["timeline"] = cycle.timeline(d["id"])
         d["waiting"] = bool(d["timeline"] and d["timeline"][-1]["waiting"])
         d["council"] = cycle.council_state(d["id"]) if d["waiting"] else None
+        noted = db.one("SELECT body FROM notifications WHERE audience = 'coordinator' AND kind = 'overlap' "
+                       "AND left(body, %s) = %s ORDER BY id DESC LIMIT 1", (len(d["id"]) + 1, d["id"] + ":"))
+        d["overlap"] = noted["body"][len(d["id"]) + 2:] if noted else ""
         try:
             d["field"], d["field_waiting"] = intake.reports(d["id"])[:8], intake.waiting(d["id"])
         except Exception:  # a database from before ground reports existed: see scripts/upgrade_db.py
@@ -188,6 +191,16 @@ def coordinator_fragment(request: Request):
         protocol_disaster=latest["disaster_id"] if latest else None))
 
 
+def _created(summary: Dict[str, Any]) -> str:
+    """One line for the coordinator on what an attestation paid, overlap with another disaster included."""
+    line = f"{summary['created']} escrows created, {summary['failed']} failed"
+    overlap = summary.get("overlap") or {}
+    if overlap.get("households"):
+        line += (f"; {overlap['households']} households already held aid from another running disaster: "
+                 f"{overlap['difference']} receive the difference, {overlap['covered']} nothing more")
+    return line
+
+
 def _run_simulation(disaster_id: str, hazard: str, zone_level: Dict[str, str], scenario: str) -> None:
     try:
         settings = get_settings()
@@ -201,7 +214,7 @@ def _run_simulation(disaster_id: str, hazard: str, zone_level: Dict[str, str], s
             return
         _jobs[disaster_id] = f"attested by {', '.join(out['signers'])}; creating escrows"
         summary = engine.run_from_attestation(out["hash"])
-        _jobs[disaster_id] = f"{summary['created']} escrows created, {summary['failed']} failed"
+        _jobs[disaster_id] = _created(summary)
     except Exception as exc:  # shown to the coordinator; details stay in the server log
         log.exception("simulation failed")
         _jobs[disaster_id] = f"failed: {type(exc).__name__}"
@@ -213,7 +226,7 @@ async def sim_disaster(request: Request):
     _demo_only()
     form = await request.form()
     hazards = rules_engine.load_rules(get_settings().rules_path)["hazards"]
-    hazard = str(form.get("hazard", "earthquake"))
+    hazard = str(form.get("hazard", "typhoon"))
     if hazard not in hazards:
         raise HTTPException(status_code=422, detail="unknown hazard")
     allowed = {str(lv["key"]) for lv in hazards[hazard]["levels"]}
@@ -255,7 +268,7 @@ def _run_live(disaster_id: str, hazard: str, zones: List[str]) -> None:
             return
         _jobs[disaster_id] = f"attested by {', '.join(out['signers'])}; creating escrows"
         summary = engine.run_from_attestation(out["hash"])
-        _jobs[disaster_id] = f"{summary['created']} escrows created, {summary['failed']} failed"
+        _jobs[disaster_id] = _created(summary)
     except Exception as exc:  # shown to the coordinator; details stay in the server log
         log.exception("live reading failed")
         _jobs[disaster_id] = f"failed: {type(exc).__name__}"
@@ -550,8 +563,9 @@ def survivor(request: Request, household_id: int, msg: str = ""):
 def survivor_fragment(request: Request, household_id: int):
     h = _household(household_id)
     now = xc.ledger_time()
-    grants = db.query("SELECT layer, amount, state, cancel_after, create_hash, finish_hash, cancel_hash "
-                      "FROM allocations WHERE household_id = %s ORDER BY id DESC LIMIT 12", (household_id,))
+    grants = db.query("SELECT disaster_id, tranche, layer, amount, state, cancel_after, create_hash, finish_hash, "
+                      "cancel_hash FROM allocations WHERE household_id = %s ORDER BY id DESC LIMIT 12",
+                      (household_id,))
     for g in grants:
         g["seconds_left"] = max(g["cancel_after"] - now, 0) if g["state"] == "open" else None
     ks = KeyStore()

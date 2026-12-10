@@ -18,7 +18,7 @@ RH = hashlib.sha256(RULES_BYTES).hexdigest()
 ADDR = {"issuer": "rISSUER", "oracle_committee": "rCOMMITTEE", "oracle_agents": ["rA", "rB", "rC"],
         "donors": {"DonorNational": "rNAT", "DonorPrefecture": "rPREF", "DonorNGO": "rNGO"}}
 NOW = 1_000_000
-ZONE = "JP-17-201"
+ZONE = "JP-27-104"
 OK = {"TransactionResult": "tesSUCCESS"}
 
 
@@ -32,14 +32,14 @@ def attestation(score=85.0, signers=("rA", "rB"), rules=RH):
             "Signers": [{"Signer": {"Account": s}} for s in signers],
             "PriceDataSeries": [{"PriceData": {"BaseAsset": ZONE.encode().hex().upper().ljust(40, "0"),
                                                "AssetPrice": format(int(score * 10), "x"), "Scale": 1}}],
-            "Memos": memo({"d": "EQ-1", "hz": "earthquake", "rules": rules, "ev": "00", "sim": 1})}
+            "Memos": memo({"d": "TY-1", "hz": "typhoon", "rules": rules, "ev": "00", "sim": 1})}
 
 
 def escrow(sequence=10, amount="1000", tier=3, att="ATT1", window=600, layer="NATIONAL", h=None):
     return {"hash": f"ESC{sequence}", "TransactionType": "EscrowCreate", "Account": "rNAT", "Sequence": sequence,
             "Amount": {"currency": "RLUSD", "issuer": "rISSUER", "value": amount}, "Destination": "rHOUSE",
             "Condition": "A0258020", "CancelAfter": NOW - 700 + window, "date": NOW - 700, "meta": OK,
-            "Memos": memo({"d": "EQ-1", "l": layer, "z": ZONE, "t": tier, "att": att, "h": h or f"h{sequence}"})}
+            "Memos": memo({"d": "TY-1", "l": layer, "z": ZONE, "t": tier, "att": att, "h": h or f"h{sequence}"})}
 
 
 class FakeLedger:
@@ -114,6 +114,42 @@ def test_many_escrows_adding_up_past_the_cap_are_caught():
     assert "second escrow for the same household" in whats and "across overlapping grants" in whats
 
 
+class TwoDisasters(FakeLedger):
+    """ATT1 attests the typhoon TY-1 and ATT2 the flood FL-1 that follows it, both at tier 1 (score 45)."""
+
+    def tx(self, tx_hash):
+        if tx_hash == "ATT1":
+            return attestation(score=45.0)
+        if tx_hash == "ATT2":
+            flood = attestation(score=45.0)
+            flood["hash"] = "ATT2"
+            flood["Memos"] = memo({"d": "FL-1", "hz": "flood", "rules": RH, "ev": "00", "sim": 1})
+            return flood
+        return None
+
+
+def second_disaster(sequence, amount, h):
+    e = escrow(sequence, amount=amount, tier=1, att="ATT2", h=h)
+    e["Memos"] = memo({"d": "FL-1", "l": "NATIONAL", "z": ZONE, "t": 1, "att": "ATT2", "h": h})
+    return e
+
+
+def test_two_overlapping_disasters_are_not_two_payments():
+    # Tier 1 gives one household 1200 at most (500 x 1.0 x 2.0 x 1.2). The typhoon paid 1000; the
+    # flood that reaches the same household while that grant is running may add the difference.
+    typhoon = escrow(10, amount="1000", tier=1, h="aa")
+    honest = audit.audit(TwoDisasters([typhoon, second_disaster(11, "200", "aa")]), RULES, RH, ADDR)
+    assert honest["findings"] == []
+    # Paying the flood in full as well stays under the 2000 cap, and is still caught.
+    twice = audit.audit(TwoDisasters([typhoon, second_disaster(11, "1000", "aa")]), RULES, RH, ADDR)
+    assert checks(twice) == ["C"] and "a disaster was paid twice" in twice["findings"][0]["what"]
+    # Another household is not concerned, and neither is a grant whose window has closed.
+    assert audit.audit(TwoDisasters([typhoon, second_disaster(11, "1000", "bb")]), RULES, RH, ADDR)["findings"] == []
+    later = second_disaster(11, "1000", "aa")
+    later["date"], later["CancelAfter"] = typhoon["CancelAfter"] + 1, typhoon["CancelAfter"] + 601
+    assert audit.audit(TwoDisasters([typhoon, later]), RULES, RH, ADDR)["findings"] == []
+
+
 class StagedLedger(FakeLedger):
     """ATT1 is the first attestation (tier 2). Reviews follow it; `history` is what the committee
     account shows, so reviews that paid nothing are audited too."""
@@ -132,14 +168,14 @@ class StagedLedger(FakeLedger):
 def _revised(prev="ATT1", rev=2, score=85.0, out="top_up", at=NOW - 750, name="ATT2", ap=None):
     att = attestation(score=score)
     att["hash"], att["date"] = name, at
-    att["Memos"] = memo({"d": "EQ-1", "hz": "earthquake", "rules": RH, "ev": "00", "sim": 1, "rev": rev,
+    att["Memos"] = memo({"d": "TY-1", "hz": "typhoon", "rules": RH, "ev": "00", "sim": 1, "rev": rev,
                          "prev": prev, "out": out, **({"ap": ap} if ap else {})})
     return att
 
 
 def _topup(amount="1500", tr=2, att="ATT2"):
     e = escrow(11, amount=amount, tier=3, att=att, h="aa")
-    e["Memos"] = memo({"d": "EQ-1", "l": "NATIONAL", "z": ZONE, "t": 3, "att": att, "h": "aa", "tr": tr})
+    e["Memos"] = memo({"d": "TY-1", "l": "NATIONAL", "z": ZONE, "t": 3, "att": att, "h": "aa", "tr": tr})
     return e
 
 
@@ -201,7 +237,7 @@ def test_reviews_that_break_the_published_cycle_are_caught_even_if_they_paid_not
 def test_top_up_in_a_zone_the_review_did_not_raise_is_caught():
     quiet = _revised(score=65.0, out="no_change")
     e = _topup("100")
-    e["Memos"] = memo({"d": "EQ-1", "l": "NATIONAL", "z": ZONE, "t": 2, "att": "ATT2", "h": "aa", "tr": 2})
+    e["Memos"] = memo({"d": "TY-1", "l": "NATIONAL", "z": ZONE, "t": 2, "att": "ATT2", "h": "aa", "tr": 2})
     assert "a zone whose tier this review did not raise" in whats(staged([escrow(10, **FIRST), e], quiet))
 
 
@@ -209,7 +245,7 @@ COUNCIL = {"National": "rNAT", "Prefecture": "rPREF", "NGO": "rNGO", "Municipali
 ADDR_C = dict(ADDR, hold_council="rCOUNCIL", council_members=COUNCIL)
 
 
-def council_decision(outcome="approve", signers=("rNAT", "rNGO", "rTOWN"), rev=2, disaster="EQ-1", name="DEC1",
+def council_decision(outcome="approve", signers=("rNAT", "rNGO", "rTOWN"), rev=2, disaster="TY-1", name="DEC1",
                      kind="AccountSet", account="rCOUNCIL"):
     return {"hash": name, "TransactionType": kind, "Account": account, "meta": OK, "date": NOW - 770,
             "Signers": [{"Signer": {"Account": s}} for s in signers],
@@ -241,7 +277,7 @@ def test_a_review_cannot_cite_a_decision_that_is_not_the_councils_or_not_for_it(
     assert "not a transaction of the hold council account" in whats(
         held_then(council_decision(account="rSOMEONE")))             # same memo, another account
     assert "another disaster or another review" in whats(held_then(council_decision(rev=3)))
-    assert "another disaster or another review" in whats(held_then(council_decision(disaster="EQ-2")))
+    assert "another disaster or another review" in whats(held_then(council_decision(disaster="TY-2")))
     assert "set the reports aside" in whats(held_then(council_decision(outcome="set_aside")))
 
 
@@ -261,9 +297,9 @@ def test_zone_outside_the_layer_area_is_caught():
     ledger = FakeLedger([])
     ledger.by_account = {"rPREF": [outside]}
     att = attestation()
-    att["PriceDataSeries"][0]["PriceData"]["BaseAsset"] = "JP-13-101".encode().hex().upper().ljust(40, "0")
+    att["PriceDataSeries"][0]["PriceData"]["BaseAsset"] = "JP-13-108".encode().hex().upper().ljust(40, "0")
     ledger.att = att
-    outside["Memos"] = memo({"d": "EQ-1", "l": "PREFECTURE", "z": "JP-13-101", "t": 3, "att": "ATT1", "h": "aa"})
+    outside["Memos"] = memo({"d": "TY-1", "l": "PREFECTURE", "z": "JP-13-108", "t": 3, "att": "ATT1", "h": "aa"})
     outside["CancelAfter"] = outside["date"] + 420
     report = audit.audit(ledger, RULES, RH, ADDR)
     assert checks(report) == ["C"] and "outside the layer's area" in report["findings"][0]["what"]

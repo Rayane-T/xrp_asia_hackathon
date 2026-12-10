@@ -13,13 +13,15 @@ from typing import List
 from app import db
 from app.config import get_settings
 
+# Municipal codes of Japan: five wards of Osaka on Osaka Bay, where the typhoon makes landfall,
+# and one ward on Tokyo Bay, outside the prefecture's own relief budget.
 ZONES = [
-    ("JP-17-201", "Kanazawa", "JP-17"),
-    ("JP-17-202", "Nanao", "JP-17"),
-    ("JP-17-204", "Wajima", "JP-17"),
-    ("JP-17-205", "Suzu", "JP-17"),
-    ("JP-17-463", "Noto", "JP-17"),
-    ("JP-13-101", "Chiyoda", "JP-13"),
+    ("JP-27-104", "Konohana", "JP-27"),
+    ("JP-27-107", "Minato", "JP-27"),
+    ("JP-27-125", "Suminoe", "JP-27"),
+    ("JP-27-108", "Taisho", "JP-27"),
+    ("JP-27-113", "Nishiyodogawa", "JP-27"),
+    ("JP-13-108", "Koto", "JP-13"),
 ]
 CATEGORIES = ["none", "none", "none", "elderly", "elderly", "child", "disabled"]
 
@@ -48,16 +50,31 @@ def synthetic_households(count: int = 30, seed: int = 17) -> List[dict]:
                 prior_disasters=rng.choice([0, 0, 0, 1]),
             )
         )
-    # Fraud fixtures for the pre-check (checkpoint 5): a duplicate identity and address stacking.
-    rows.append({**rows[0], "key": "HH-DUP", "address": "9-9 JP-17-201 block 9"})
+    # Fraud fixtures for the pre-check: address stacking, and a duplicate identity. The duplicate
+    # is household 1 (Minato, Osaka) registered a second time in Koto, Tokyo: one person trying to
+    # be paid in two disaster areas.
+    rows.append({**rows[0], "key": "HH-DUP", "zone_code": "JP-13-108", "address": "9-9 JP-13-108 block 9"})
     for n in range(4):
-        rows.append(dict(key=f"HH-STACK-{n}", national_id=f"SYN-STACK-{n}", zone_code="JP-17-204",
-                         address="1-1 JP-17-204 block 1", members=1, category="none", prior_disasters=0))
+        rows.append(dict(key=f"HH-STACK-{n}", national_id=f"SYN-STACK-{n}", zone_code="JP-27-125",
+                         address="1-1 JP-27-125 block 1", members=1, category="none", prior_disasters=0))
     return rows
+
+
+def require_current() -> None:
+    """Stop on a database seeded for another scenario (the wards changed with the typhoon):
+    its households would stay in zones this registry no longer has."""
+    known = {code for code, _, _ in ZONES}
+    stale = sorted(r["zone_code"] for r in db.query("SELECT zone_code FROM zones") if r["zone_code"] not in known)
+    if stale:
+        raise SystemExit(
+            f"This database was created for an earlier scenario (zones {', '.join(stale)}). Recreate it, "
+            "then run bootstrap again:\n    docker compose down -v && docker compose up -d db\n"
+            "The accounts in .secrets are kept and reused.")
 
 
 def seed() -> int:
     """Idempotent: zones and households are inserted once."""
+    require_current()
     with db.connect() as conn:
         for code, name, prefecture in ZONES:
             conn.execute(
