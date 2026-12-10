@@ -166,9 +166,10 @@ def _persona(method: str, path: str, payload: Optional[dict] = None) -> Optional
     if response.status_code == 404:
         return None
     if response.status_code >= 400:
-        try:  # Persona's errors name the problem ("title"), never the person
-            why = str((response.json().get("errors") or [{}])[0].get("title", ""))[:160]
-        except (ValueError, AttributeError, IndexError):
+        try:  # Persona's errors describe the request ("title", "details"), never the person
+            first = (response.json().get("errors") or [{}])[0]
+            why = " - ".join(str(first[k]) for k in ("title", "details") if first.get(k))[:300]
+        except (ValueError, AttributeError, IndexError, TypeError):
             why = ""
         raise ProviderError(f"Persona answered {response.status_code}" + (f": {why}" if why else ""))
     return response.json()
