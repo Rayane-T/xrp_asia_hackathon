@@ -219,7 +219,12 @@ def test_a_chain_of_reviews_that_mostly_change_nothing_passes():
 
 def test_reviews_that_break_the_published_cycle_are_caught_even_if_they_paid_nothing():
     first = escrow(10, **FIRST)
-    assert "sooner than the published rhythm" in whats(staged([first], _revised(at=NOW - 795)))
+    # ahead of the rhythm, the rules allow one thing only: the first review of a typhoon raising a tier
+    assert "sooner than the published rhythm" not in whats(staged([first], _revised(at=NOW - 795)))
+    assert "sooner than the published rhythm" in whats(staged([first], _revised(at=NOW - 795, score=65.0, out="no_change")))
+    second = staged([first], _revised(at=NOW - 780, score=65.0, out="no_change"),
+                    _revised(prev="ATT2", rev=3, at=NOW - 775, name="ATT3"))
+    assert "sooner than the published rhythm" in whats(second)
     assert "after the disaster's closing date" in whats(staged([first], _revised(at=NOW + 4000)))
     assert "says no change but raises a tier" in whats(staged([first], _revised(out="no_change")))
     assert "says top up but raises no tier" in whats(staged([first], _revised(score=65.0)))

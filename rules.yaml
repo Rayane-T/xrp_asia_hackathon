@@ -68,6 +68,11 @@ oracle:
   review:                       # the cycle that follows the first attestation, see app/oracle/review.py
     every: {real_hours: 6, demo_seconds: 30}        # fixed rhythm: agents refuse a review that comes sooner
     close_after: {real_days: 14, demo_seconds: 3600}  # after that the disaster accepts no more reviews
+    # One exception: a typhoon can strengthen within the hour. The first review of a disaster with an
+    # official source may come sooner when it is made from the two instruments alone, no ground report.
+    # It raises a zone by max_tiers at most, if the fused score reaches the higher tier and each
+    # instrument stands at each_signal: trigger (still supports a payout) or tier (reaches that tier itself).
+    early_rise: {max_tiers: 1, each_signal: trigger}
     max_reviews: 12
     hold_gap: 30                # ground reports this far above the instruments wait for the council
     hold_tier_jump: 2           # so does a zone that would climb this many tiers in one review

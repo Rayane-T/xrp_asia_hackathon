@@ -300,7 +300,16 @@ def check_chain(attestations: Dict[str, Dict[str, Any]], rules: Dict[str, Any], 
             if att["revision"] - 1 > int(cfg["max_reviews"]):
                 flag(f"is beyond the {cfg['max_reviews']} reviews a disaster may have")
             if att["date"] and earlier["date"] and att["date"] - earlier["date"] < seconds(cfg["every"], rules):
-                flag(f"came {att['date'] - earlier['date']} s after the one before, sooner than the published rhythm")
+                # The rules allow one review ahead of the rhythm (oracle.review.early_rise): the first
+                # of a disaster with an official source, and only to raise a tier, by no more than
+                # max_tiers. That it was made from the two instruments alone is what the agents
+                # checked before signing; the ledger shows the rest.
+                ahead = cfg.get("early_rise")
+                allowed = bool(ahead and att["revision"] == 2 and att["outcome"] == "top_up" and not att["approval"]
+                               and rules.get("hazards", {}).get(att["hazard"], {}).get("official")
+                               and raised and all(b - a <= int(ahead["max_tiers"]) for a, b in raised.values()))
+                if not allowed:
+                    flag(f"came {att['date'] - earlier['date']} s after the one before, sooner than the published rhythm")
             if att["date"] and root["date"] and att["date"] - root["date"] > seconds(cfg["close_after"], rules) + WINDOW_SLACK:
                 flag("came after the disaster's closing date")
             jumps = [z for z, (a, b) in raised.items() if b - a >= int(cfg["hold_tier_jump"])]

@@ -325,7 +325,9 @@ def attest(disaster_id: str, hazard: str, readings: Mapping[str, Mapping[str, fl
         if earlier is None:
             outcome.update(decision="refused", reason="the attestation to follow is not valid for this disaster")
             return _finish(outcome, log)
-        late = review.timing_problem(revision, earlier["date"], earlier["started"], xc.ledger_time(), rules)
+        early = approval is None and review.is_early(revision, earlier["date"], xc.ledger_time(), published,
+                                                      hazard, rules)
+        late = review.timing_problem(revision, earlier["date"], earlier["started"], xc.ledger_time(), rules, early)
         if late:
             outcome.update(decision="refused", reason=late)
             log.append(Message(disaster_id, "PROPOSE", "Coordinator", {
@@ -341,7 +343,13 @@ def attest(disaster_id: str, hazard: str, readings: Mapping[str, Mapping[str, fl
                 return _finish(outcome, log)
             mode = lifted["outcome"]
             approval = {"tx": lifted["hash"]}
-        decision = review.decide(earlier["scores"], published, weights, rules, approved=mode)
+        decision = (review.decide_early(earlier["scores"], published, weights, rules) if early
+                    else review.decide(earlier["scores"], published, weights, rules, approved=mode))
+        if early and decision.outcome != review.TOP_UP:
+            # Nothing goes on the ledger: the one early review of this disaster is still to come.
+            outcome.update(decision="refused", reason=review.EARLY_NEEDS_A_RISE)
+            return _finish(outcome, log)
+        outcome.update(early=early)
         outcome.update(decision=decision.outcome, reason=decision.reason, raised=decision.raised)
         scores = dict(decision.scores)
     else:

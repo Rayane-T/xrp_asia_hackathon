@@ -16,7 +16,7 @@
   </p>{% endif %}
   {% for c in watch_checks %}
   <div class="event">
-    <p><b>{{ c.when }}</b> {% if c.simulated %}<span class="sim">simulated</span>{% endif %} {{ c.label }} <span class="tag {{ 'accept' if c.disaster and 'attested by' in c.outcome else 'inform' }}">{{ c.outcome }}</span>{% if c.disaster %} <b>{{ c.disaster }}</b>{% endif %}</p>
+    <p><b>{{ c.when }}</b> {% if c.simulated %}<span class="sim">simulated</span>{% endif %} {{ c.label }} <span class="tag {{ 'accept' if (c.disaster and 'attested by' in c.outcome) or 'raised to a higher tier' in c.outcome else 'inform' }}">{{ c.outcome }}</span>{% if c.disaster %} <b>{{ c.disaster }}</b>{% endif %}</p>
     {% if c.zones %}<table>
       <tr><th>Ward</th><th class="num">Bulletin (m/s)</th><th class="num">Measured now (m/s)</th><th>Verdict</th><th>Bulletin</th></tr>
       {% for zone, z in c.zones.items() %}<tr><td>{{ zone }}</td><td class="num">{{ z.official if z.official is defined else "none" }}</td><td class="num">{{ z.measured if z.measured is defined else "none" }}</td><td><span class="tag {{ 'accept' if z.verdict == 'typhoon here now' else 'inform' }}">{{ z.verdict }}</span></td><td class="muted">{{ z.bulletin or "" }}</td></tr>{% endfor %}

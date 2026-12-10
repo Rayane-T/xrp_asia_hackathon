@@ -43,7 +43,7 @@ def test_the_played_typhoon_is_attested_at_landfall_only_and_never_twice(monkeyp
     # the typhoon is still there at the next reading: the wards it already pays are not attested again
     client, agency = watch.simulated_clients(watch.STEPS[-1], time.time())
     again = watch.tick(RULES, client, agency, simulated=True, attest=recorder(sent),
-                       running=lambda hazard, rules: {z: attestation["id"] for z in BAY})
+                       running=lambda hazard, rules: {z: attestation["id"] for z in BAY}, rise=lambda *a: None)
     assert again["outcome"] == "nothing to attest" and len(sent) == 1
     assert watch.checks()[-1] is again
 
@@ -67,7 +67,7 @@ def test_jebi_is_attested_at_the_first_reading_where_the_airport_wind_joins_the_
     monkeypatch.delenv("WELLBIAN_API_KEY", raising=False)
     sent = []
     running = lambda hazard, rules: {z: sent[0]["id"] for z in BAY} if sent else {}
-    checks = watch.replay_jebi(RULES, pause=0, attest=recorder(sent), running=running)
+    checks = watch.replay_jebi(RULES, pause=0, attest=recorder(sent), running=running, rise=lambda *a: None)
     ward = [c["zones"]["JP-27-104"] for c in checks]
     assert [z["measured"] for z in ward] == [5.7, 13.9, 19.5, 23.7, 29.3, 41.2]       # Kansai airport, m/s
     assert [z["verdict"] for z in ward[:2]] == ["no typhoon"] * 2                      # 09:00 and 11:00 in Osaka
@@ -78,3 +78,38 @@ def test_jebi_is_attested_at_the_first_reading_where_the_airport_wind_joins_the_
     assert attestation["simulated"] and set(attestation["readings"]["primary"]) == set(BAY)   # the five bay wards, not Tokyo
     assert "jma best track 1821 JEBI, analysis of 2018-09-04T04:00Z" in attestation["basis"]["primary"]["bulletins"]["JP-27-104"]
     assert "13:15" in checks[4]["label"] and checks[4]["replayed"] == 1536034500 and abs(checks[4]["at"] - time.time()) < 60
+
+
+def test_a_typhoon_that_strengthens_on_wards_it_already_pays_asks_for_one_review_and_no_new_disaster(monkeypatch):
+    monkeypatch.delenv("WELLBIAN_API_KEY", raising=False)
+    sent, asked = [], []
+    running = lambda hazard, rules: {z: sent[0]["id"] for z in BAY} if sent else {}
+
+    def rise(disaster_id, readings, basis, rules):
+        asked.append((disaster_id, readings))
+        from app.oracle import review
+        decision = review.decide_early({z: 56.5 for z in BAY}, readings, rules["oracle"]["revision_weights"], rules)
+        return {"attested": True, "signers": ["AgentA", "AgentB"], "raised": decision.raised, "summary": {"created": 9}}
+
+    checks = watch.replay_jebi(RULES, pause=0, attest=recorder(sent), running=running, rise=rise)
+    assert len(sent) == 1 and len(asked) == 1                    # one disaster, one review, at the last reading
+    disaster, readings = asked[0]
+    assert disaster == sent[0]["id"] and set(readings) == {"primary", "confirm"}          # the instruments, no ground report
+    assert set(readings["primary"]) == set(BAY) and all(v == 74.9 for v in readings["confirm"].values())
+    last = checks[5]
+    assert last["outcome"] == f"{disaster} raised to a higher tier in 5 wards by AgentA, AgentB; 9 escrows created"
+    assert last["zones"]["JP-27-113"]["verdict"] == f"stronger now: tier 1 to 2 in {disaster}" and not last["disaster"]
+    assert last["zones"]["JP-13-108"]["verdict"] == "no typhoon"
+
+
+def test_a_disaster_that_cannot_be_reviewed_does_not_stop_the_reading(monkeypatch):
+    monkeypatch.delenv("WELLBIAN_API_KEY", raising=False)
+    client, agency = watch.simulated_clients(watch.STEPS[-1], time.time())
+
+    def broken(*args):
+        raise PermissionError("attestation is not in a validated ledger")
+
+    check = watch.tick(RULES, client, agency, simulated=True, attest=recorder([]),
+                       running=lambda hazard, rules: {z: "TY-OLD-1" for z in BAY}, rise=broken)
+    assert check["outcome"] == "nothing to attest" and "TY-OLD-1: no review asked (PermissionError)" in check["notes"]
+    assert "followed by its reviews" in check["zones"]["JP-27-104"]["verdict"]

@@ -14,7 +14,9 @@ What the watch does with a positive reading is the ordinary path, with nothing s
 three agents, two signatures enforced by the ledger, then the escrows from the attestation.
 The watch holds no key and decides nothing; it only asks the committee at the right moment.
 A ward already inside a running typhoon is not attested a second time: what follows for it is
-the review cycle (app/oracle/review.py), not a new disaster.
+the review cycle (app/oracle/review.py), not a new disaster. When a later reading finds the
+typhoon stronger there, the watch asks for the one review the rules allow ahead of the rhythm
+(`oracle.review.early_rise`): from the two instruments only, one tier at most.
 
 There is no typhoon over Japan in December, so the demo can play one: `STEPS` is an approaching
 typhoon told in four readings. The simulated readings are not numbers injected into the agents:
@@ -52,6 +54,8 @@ _checks: Deque[Dict[str, Any]] = deque(maxlen=12)  # the last readings, newest l
 _lock = threading.Lock()                           # one reading at a time: two would attest the same typhoon twice
 
 Attest = Callable[[str, str, Mapping[str, Mapping[str, float]], Mapping[str, Any], bool], Dict[str, Any]]
+# (disaster, the instruments' readings for its wards, their basis, rules) -> what a review made of them, or None
+Rise = Callable[[str, Mapping[str, Mapping[str, float]], Mapping[str, Any], Mapping[str, Any]], Optional[Dict[str, Any]]]
 
 
 def hazard(rules: Mapping[str, Any]) -> str:
@@ -109,6 +113,28 @@ def decide(readings: Mapping[str, Mapping[str, float]], skip: Mapping[str, str] 
     return go, why
 
 
+def _review_if_stronger(disaster_id: str, readings: Mapping[str, Mapping[str, float]],
+                        basis: Mapping[str, Any], rules: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
+    """The typhoon got stronger on wards it already pays: ask the committee for a review, if
+    the rules would let one raise a tier now. The watch only asks. Whether this review may come
+    ahead of the rhythm, and what it raises, is decided again by every agent before it signs
+    (review.is_early, review.decide_early)."""
+    from app.oracle import attest, cycle
+
+    disaster = db.one("SELECT attestation_hash FROM disasters WHERE id = %s", (disaster_id,))
+    if disaster is None or not disaster["attestation_hash"] or cycle.pending_hold(disaster_id):
+        return None
+    latest = attest.read_attestation(disaster["attestation_hash"])
+    weights = rules["oracle"]["revision_weights"]
+    if review.early_rise(rules) and latest["revision"] == 1:
+        expected = review.decide_early(latest["scores"], readings, weights, rules)
+    else:
+        return None   # after the first review the rhythm applies, and ground reports open the reviews
+    if expected.outcome != review.TOP_UP:
+        return None
+    return cycle.run_review(disaster_id, readings, basis=basis)
+
+
 def _attest_and_pay(disaster_id: str, hazard_name: str, readings: Mapping[str, Mapping[str, float]],
                     basis: Mapping[str, Any], simulated: bool) -> Dict[str, Any]:
     from app.disburse import engine   # the ledger is needed only when there is something to attest
@@ -127,7 +153,7 @@ def tick(rules: Mapping[str, Any], client: Optional[httpx.Client] = None,
          official_client: Optional[httpx.Client] = None, now: Optional[float] = None, simulated: bool = False,
          label: str = "", attest: Optional[Attest] = None,
          running: Optional[Callable[[str, Mapping[str, Any]], Mapping[str, str]]] = None,
-         official_feed: Optional[official.Feed] = None) -> Dict[str, Any]:
+         official_feed: Optional[official.Feed] = None, rise: Optional[Rise] = None) -> Dict[str, Any]:
     """One reading of the two signals, and what came of it. Never raises: a watch that stops
     at the first provider error would miss the typhoon."""
     now = time.time() if now is None else float(now)
@@ -142,8 +168,35 @@ def tick(rules: Mapping[str, Any], client: Optional[httpx.Client] = None,
             go, why = decide(read["readings"], skip)
             for zone, figures in sorted(read["detail"].items()):
                 check["zones"][zone] = {**figures, "verdict": "typhoon here now" if zone in go else why.get(zone, "not read")}
+            # Wards a running typhoon already pays: has it got stronger there? One review per
+            # disaster, with the instruments' readings of its wards and nothing else.
+            raised: List[str] = []
+            for disaster_id in sorted(set(skip.values())):
+                wards = [z for z in skip if skip[z] == disaster_id]
+                now_read = {role: {z: read["readings"][role][z] for z in wards if z in read["readings"].get(role, {})}
+                            for role in review.INSTRUMENTS}
+                if not all(now_read.values()):
+                    continue
+                try:
+                    out = (rise or _review_if_stronger)(disaster_id, now_read, read["basis"], rules)
+                except Exception as exc:   # one disaster that cannot be reviewed does not stop the reading
+                    log.exception("review of %s could not be asked", disaster_id)
+                    check["notes"] = list(check["notes"]) + [f"{disaster_id}: no review asked ({type(exc).__name__})"]
+                    continue
+                if out and out.get("attested") and out.get("raised"):
+                    summary = out.get("summary") or {}
+                    for zone, (before, after) in sorted(out["raised"].items()):
+                        if zone in check["zones"]:
+                            check["zones"][zone]["verdict"] = f"stronger now: tier {before} to {after} in {disaster_id}"
+                    raised.append(f"{disaster_id} raised to a higher tier in {len(out['raised'])} wards by "
+                                  f"{', '.join(out.get('signers', []))}"
+                                  + (f"; {summary['created']} escrows created" if "created" in summary else ""))
+                elif out and not out.get("attested"):
+                    raised.append(f"{disaster_id}: no review, {out.get('reason') or 'refused by the agents'}")
+            if raised:
+                check["outcome"], check["disaster"] = "; ".join(raised), ""
             if not go:
-                check["outcome"] = "nothing to attest"
+                check["outcome"] = check["outcome"] or "nothing to attest"
             else:
                 readings = {role: {z: v for z, v in values.items() if z in go}
                             for role, values in read["readings"].items()}
@@ -275,7 +328,8 @@ def play(rules: Mapping[str, Any], pause: float = 6.0, attest: Optional[Attest] 
 
 
 def replay_jebi(rules: Mapping[str, Any], pause: float = 6.0, attest: Optional[Attest] = None,
-                running: Optional[Callable[[str, Mapping[str, Any]], Mapping[str, str]]] = None) -> List[Dict[str, Any]]:
+                running: Optional[Callable[[str, Mapping[str, Any]], Mapping[str, str]]] = None,
+                rise: Optional[Rise] = None) -> List[Dict[str, Any]]:
     """Replay Typhoon Jebi, 4 September 2018, through the watch: one reading at each wind report
     of Kansai airport, the clock set to that report's time. The official signal is the latest
     analysis of the agency's best track at that time; the wind is the airport's, served in
@@ -290,7 +344,7 @@ def replay_jebi(rules: Mapping[str, Any], pause: float = 6.0, attest: Optional[A
         try:
             check = tick(rules, client, None, at, simulated=True,
                          label=f"{number}/{len(reports)} Jebi, {local} in Osaka: Kansai airport reports {wind:g} m/s",
-                         attest=attest, running=running, official_feed=known)
+                         attest=attest, running=running, official_feed=known, rise=rise)
         finally:
             client.close()
         check["replayed"], check["at"] = at, int(time.time())  # shown at the time it was played

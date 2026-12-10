@@ -209,6 +209,7 @@ class OracleAgent:
         informs = [Message(**m) for m in content.get("informs", [])]
         revision = int(content.get("revision", 1))
         earlier: Optional[Mapping[str, Any]] = None
+        early = False
         if revision > 1:
             previous = str(content.get("previous", ""))
             earlier = self.follows(proposal.disaster_id, revision, previous) if self.follows else None
@@ -216,8 +217,16 @@ class OracleAgent:
                 return "this review does not follow a valid earlier attestation of the same disaster"
             if self.rules is None or self.clock is None:
                 return "I have no rules or clock to judge a review with"
-            late = review.timing_problem(revision, int(earlier["date"]), int(earlier["started"]),
-                                         self.clock(), self.rules)
+            # The rhythm, judged with my own clock and my own rules. One review may come sooner:
+            # the first, from the two instruments only (review.is_early). I work out myself
+            # whether this is it, from the readings in the proposal, never from what it claims.
+            now = self.clock()
+            hazards = {str(m.content.get("hazard", "")) for m in informs}
+            early = (not content.get("approval") and len(hazards) == 1 and review.is_early(
+                revision, int(earlier["date"]), now, {m.content.get("role"): 1 for m in informs},
+                next(iter(hazards)), self.rules))
+            late = review.timing_problem(revision, int(earlier["date"]), int(earlier["started"]), now,
+                                         self.rules, early)
             if late:
                 return late
         seen = set()
@@ -253,7 +262,10 @@ class OracleAgent:
             lifted = self._lifted(content.get("approval"), proposal.disaster_id, revision, readings)
             if content.get("approval") and not lifted:
                 return "the decision cited is not the hold council's decision to lift this hold on these readings"
-            decision = review.decide(earlier["scores"], readings, self.weights, self.rules, lifted)
+            decision = (review.decide_early(earlier["scores"], readings, self.weights, self.rules) if early
+                        else review.decide(earlier["scores"], readings, self.weights, self.rules, lifted))
+            if early and decision.outcome != review.TOP_UP:
+                return review.EARLY_NEEDS_A_RISE
             if decision.outcome == review.HOLD:
                 return f"hold for the council: {decision.reason}"
             if content.get("outcome") != decision.outcome:

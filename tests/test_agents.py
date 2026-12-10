@@ -387,3 +387,44 @@ def test_a_first_attestation_cannot_name_a_previous_one_and_a_revision_must():
         attest.build(COMMITTEE, D, "typhoon", {"JP-27-104": 85.0}, RH, "00", True, 1, "AA" * 32)
     with pytest.raises(ValueError):
         attest.build(COMMITTEE, D, "typhoon", {"JP-27-104": 85.0}, RH, "00", True, 2, "")
+
+
+# ---------------------------------------------------------------- the one review ahead of the rhythm
+def early_readings(primary, confirm):
+    return {"primary": {ZONE: primary}, "confirm": {ZONE: confirm}}
+
+
+def test_only_the_first_review_from_the_two_instruments_may_come_ahead_of_the_rhythm():
+    every = review.seconds(RULES["oracle"]["review"]["every"], RULES)
+    both = early_readings(60, 75)
+    assert review.is_early(2, 1000, 1001, both, "typhoon", RULES)
+    assert not review.is_early(3, 1000, 1001, both, "typhoon", RULES)                      # once per disaster
+    assert not review.is_early(2, 1000, 1000 + every, both, "typhoon", RULES)              # on time: an ordinary review
+    assert not review.is_early(2, 1000, 1001, {**both, "reports": {ZONE: 90}}, "typhoon", RULES)   # no ground report
+    assert not review.is_early(2, 1000, 1001, {"confirm": {ZONE: 75}}, "typhoon", RULES)   # wind alone
+    assert not review.is_early(2, 1000, 1001, both, "flood", RULES)                        # no official source
+    no_exception = {**RULES, "oracle": {**RULES["oracle"], "review": {
+        k: v for k, v in RULES["oracle"]["review"].items() if k != "early_rise"}}}
+    assert not review.is_early(2, 1000, 1001, both, "typhoon", no_exception)
+    assert "too soon" in review.timing_problem(2, 1000, 900, 1001, RULES)
+    assert review.timing_problem(2, 1000, 900, 1001, RULES, early=True) == ""
+    closed = 900 + review.seconds(RULES["oracle"]["review"]["close_after"], RULES) + 1
+    assert "closed" in review.timing_problem(2, closed - 1, 900, closed, RULES, early=True)   # the other limits stay
+
+
+def test_an_early_review_raises_one_tier_at_most_and_only_where_both_instruments_stand():
+    rise = review.decide_early({ZONE: 56.5}, early_readings(59.5, 74.9), RW, RULES)
+    assert rise.outcome == "top_up" and rise.raised == {ZONE: (1, 2)} and rise.scores[ZONE] == pytest.approx(65.7, abs=0.05)
+    assert review.decide_early({ZONE: 56.5}, early_readings(55, 58), RW, RULES).outcome == "no_change"
+    # the wind alone, far above a bulletin that says little: the pair is set aside, nothing rises
+    assert review.decide_early({ZONE: 45.0}, early_readings(41, 100), RW, RULES).outcome == "no_change"
+    # two tiers measured: one is given now, at the top of it; the rest waits for the rhythm
+    capped = review.decide_early({ZONE: 45.0}, early_readings(85, 90), RW, RULES)
+    assert capped.raised == {ZONE: (1, 2)} and capped.scores[ZONE] == 79.9
+    # it never adds a ward and never lowers one
+    other = review.decide_early({ZONE: 70.0}, {"primary": {ZONE: 50, "JP-27-999": 90}, "confirm": {ZONE: 50, "JP-27-999": 90}}, RW, RULES)
+    assert other.outcome == "no_change" and other.scores == {ZONE: 70.0}
+    strict = {**RULES, "oracle": {**RULES["oracle"], "review": {
+        **RULES["oracle"]["review"], "early_rise": {"max_tiers": 1, "each_signal": "tier"}}}}
+    assert review.decide_early({ZONE: 56.5}, early_readings(59.5, 74.9), RW, strict).outcome == "no_change"
+    assert review.decide_early({ZONE: 56.5}, early_readings(60.2, 74.9), RW, strict).outcome == "top_up"
