@@ -253,3 +253,21 @@ def test_a_consensus_with_no_time_cannot_stand_for_now(monkeypatch):
     monkeypatch.setenv("WELLBIAN_API_KEY", "wdm_key_abc")   # the metered answer of the mock carries no asOf
     out = read("typhoon", BAY, provider(wind=38, wind_max=47), agency())
     assert set(out["readings"]) == {"primary"} and "carries no time" in out["notes"][0]
+
+
+def test_the_current_state_is_the_block_the_agency_marks_with_zero_advanced_hours():
+    """The shape the agency's own typhoon page reads (checked in its code on 10 December 2026):
+    a title block, then blocks told apart by advancedHours, with the time under validtime.JST."""
+    block = lambda hours, lat, when: {
+        "part": "forecast" if hours else "analysis", "advancedHours": hours, "validtime": {"JST": when},
+        "position": {"deg": [lat, 135.2]}, "maximumWind": {"sustained": {"kt": 85, "m/s": 45}},
+        "stormWarning": [{"range": {"km": 190}}, {"range": {"km": 110}}], "galeWarning": [{"range": {"km": 440}}]}
+    parts = [{"part": "title", "name": {"jp": "台風第21号", "en": "TEST"}},
+             block(1, 34.5, "2026-12-10T11:00:00+09:00"),     # the one-hour estimate comes first
+             block(0, 34.2, "2026-12-10T10:00:00"),           # the analysis, its time with no offset
+             block(24, 38.0, "2026-12-11T09:00:00+09:00")]
+    b = official._jma_bulletin("TC2621", parts)
+    assert (b.name, b.lat, b.max_wind, b.storm_radius_km, b.gale_radius_km) == ("TEST", 34.2, 45.0, 110, 440)
+    assert b.issued_at == int(datetime(2026, 12, 10, 1, 0, tzinfo=timezone.utc).timestamp())   # 10:00 in Japan
+    assert official._jma_bulletin("TC2621", [parts[0], parts[1], parts[3]]) is None   # forecasts only: no current state
+    assert official._time("2026-12-10T10:00:00") is None                              # no zone and no key: not read

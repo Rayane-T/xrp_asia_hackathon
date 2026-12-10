@@ -654,11 +654,18 @@ long period (its single reading is what the tests and the demo exercise).
 
 - JMA's list of active typhoons (`/bosai/typhoon/data/targetTc.json`) was read for real on
   10 December 2026: empty, as expected in December. So "no typhoon reads as zero" is a real answer.
-- The detail of an active typhoon (`specifications.json`) could not be read: there was none.
-  `official._jma_bulletin` follows the field names of that file as they are known and refuses
-  what it cannot read. **It has never parsed a real bulletin.** The tests and the played typhoon
-  use the assumed shape. This must be checked against the live feed at the next typhoon, or
-  against an archived file, before any real use.
+- The detail of an active typhoon (`specifications.json`) could not be read: there was none, and
+  the agency keeps no file of a past typhoon. The format was checked the same day against the
+  code of the agency's own typhoon page, which loads that file. Confirmed: a list of blocks,
+  `name.en`, `validtime.JST`, `position.deg`, `maximumWind.sustained["m/s"]`, `stormWarning` and
+  `galeWarning` with `range.km`. One difference was found and corrected: the page takes the
+  current state as the block whose `advancedHours` is 0, not a block labelled "Analysis", and
+  the first version of the parser would have read nothing, or the one-hour estimate, on that
+  shape. `official._jma_bulletin` now follows the page's rule and reads a Japan time given with
+  no offset. **It has still never parsed a real bulletin**: the order of `position.deg` and the
+  exact form of the times will only be certain with a typhoon in progress.
+- The adapter was run for real from the owner's machine on 10 December 2026: HTTP 200, an empty
+  list (last modified 12 November), no bulletin in force, so nothing can be paid for a typhoon.
 - wellbian was read for real on a calm day (section 9). Its consensus carries `asOf`; the metered
   answer (`/api/v1/agent/oracle`) was not seen with a time, and without one it is not read for a
   typhoon.

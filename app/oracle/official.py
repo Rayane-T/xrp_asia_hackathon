@@ -25,16 +25,19 @@ Japan: the Japan Meteorological Agency publishes its typhoon information as JSON
 web page, https://www.jma.go.jp/bosai/typhoon/ , with no key. The list of active cyclones
 (`targetTc.json`) was read on 10 December 2026 and was empty, as it should be in December. The
 detail of an active cyclone (`specifications.json`) could therefore not be read from the live
-feed: `_jma_bulletin` follows the field names of that file as they are known, searches for
-them loosely, and gives no bulletin when it does not find a position, a time and a storm
-radius. A bulletin that cannot be read pays nothing.
+feed, and the agency keeps no file of a past cyclone. Its field names were checked instead
+against the code of the agency's own typhoon page, which loads that file: a list of blocks,
+`name`, `validtime.JST`, `position.deg`, `maximumWind.sustained["m/s"]`, `stormWarning` and
+`galeWarning` with `range.km`, and the current state is the block whose `advancedHours` is 0.
+`_jma_bulletin` follows that, and gives no bulletin when it does not find a position, a time
+and a wind. It has still never parsed a real bulletin. A bulletin that cannot be read pays nothing.
 """
 from __future__ import annotations
 
 import math
 import time
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Tuple
 
 import httpx
@@ -120,16 +123,25 @@ def _number(value: Any) -> Optional[float]:
 
 
 def _time(value: Any) -> Optional[int]:
-    """Unix seconds from an ISO 8601 time with an offset, or from {'UTC': ..., 'JST': ...}."""
+    """Unix seconds from an ISO 8601 time, or from {'UTC': ..., 'JST': ...}. A time given under
+    'JST' with no offset is Japan time (UTC+9); any other time with no offset is not read."""
+    zone = None
     if isinstance(value, dict):
-        value = value.get("UTC") or value.get("JST")
+        if isinstance(value.get("UTC"), str):
+            value, zone = value["UTC"], timezone.utc
+        else:
+            value, zone = value.get("JST"), timezone(timedelta(hours=9))
     if not isinstance(value, str):
         return None
     try:
         parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
     except ValueError:
         return None
-    return int(parsed.timestamp()) if parsed.tzinfo else None
+    if parsed.tzinfo is None:
+        if zone is None:
+            return None
+        parsed = parsed.replace(tzinfo=zone)
+    return int(parsed.timestamp())
 
 
 def _radii_km(area: Any) -> List[float]:
@@ -156,16 +168,27 @@ def _jma_bulletin(storm_id: str, parts: Any) -> Optional[Bulletin]:
     agency's area reaches in every direction."""
     if not isinstance(parts, list):
         return None
-    name, analysis = "", None
+    name, analysis, labelled, unlabelled = "", None, None, None
     for part in parts:
         if not isinstance(part, dict):
             continue
         if isinstance(part.get("name"), dict):
             name = str(part["name"].get("en") or part["name"].get("jp") or "")
+        if "position" not in part:
+            continue
+        # The agency's own page takes the block whose advancedHours is 0 as the current state
+        # (1 is the one-hour estimate, more is a forecast). That is the rule followed here.
+        hours = _number(part.get("advancedHours"))
         label = part.get("part")
-        is_analysis = isinstance(label, dict) and str(label.get("en", "")).lower() == "analysis"
-        if analysis is None and "position" in part and (is_analysis or label is None):
-            analysis = part
+        if hours is not None:
+            if hours == 0 and analysis is None:
+                analysis = part
+        elif isinstance(label, dict) and str(label.get("en", "")).lower() == "analysis":
+            labelled = labelled or part
+        elif label is None:
+            unlabelled = unlabelled or part
+    # Without advancedHours: a block named as the analysis, else the first block with a position.
+    analysis = analysis or labelled or unlabelled
     if analysis is None:
         return None
     position = analysis.get("position")

@@ -96,7 +96,7 @@ Beyond the brief:
 
 ## Status
 
-Everything below passes on a local standalone node: 256 automated tests, including the
+Everything below passes on a local standalone node: 257 automated tests, including the
 attacks that must fail, with none skipped (last full run: 10 December 2026, with the typhoon
 scenario, the two signals and the watch). The same day the demo of
 [docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md) was played through the dashboard on that node: the
@@ -136,7 +136,7 @@ dashboard. These pass on the local node only.
 | Review cycle: no change, top up, hold, chained on the ledger | Works locally, also through the dashboard's own routes |
 | Hold council: agents' debate, 3 of 5 signatures, review under the decision, audit | Works locally with the scripted voice (ledger test run on 8 December 2026). The Claude voice has not been run for a hold on a ledger |
 | Rules engine, three donor layers, caps and windows, overlapping disasters paid once | Works locally (ledger test and dashboard run of 10 December 2026) |
-| Oracle committee, 2 of 3 multisig attestation, three hazards | Works locally. The typhoon needs two signals at once, the JMA bulletin and wellbian's wind: the logic and the watch are tested locally with answers in the shape of both services. wellbian was read for real on a calm day. JMA's list of active typhoons was read for real and was empty; the format of the bulletin of an active typhoon is assumed, not verified. The typhoon and the flood of the demo are simulated |
+| Oracle committee, 2 of 3 multisig attestation, three hazards | Works locally. The typhoon needs two signals at once, the JMA bulletin and wellbian's wind: the logic and the watch are tested locally with answers in the shape of both services. wellbian was read for real on a calm day. JMA's list of active typhoons was read for real and was empty; the format of the bulletin of an active typhoon was checked against the code of JMA's own page, but no real bulletin has ever been parsed. The typhoon and the flood of the demo are simulated |
 | Fraud pre-check, Credentials, release gate | Works locally; the ID check is simulated |
 | Offline claim, two-tier mesh, sealing, receipts, revocation | Works locally; both radios are simulated |
 | Post-hoc fraud, freeze, clawback | Works locally |
