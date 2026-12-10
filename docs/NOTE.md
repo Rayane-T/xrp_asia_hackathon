@@ -257,6 +257,10 @@ stolen box can drop traffic but not read or forge it).
    key that can finish and cancel.
 2. **Real identity.** A national eID or accredited provider issues the credential;
    re-verification on a schedule; a process for lost phones and for people with no documents.
+   The brief names "Credentials and DID" for this layer: here the Credential alone is enough,
+   because it binds the ID check to the wallet that claims and nothing has to be resolved
+   off the ledger; a DID (XLS-40) would plug in as the identity each survivor or issuing
+   organisation publishes on the ledger, to which its credentials and attestations attach.
 3. **Real, independent oracle operators.** Three organisations run the three agents with
    live feeds, on separate infrastructure, with published scoring scales.
 4. **A real token and legal basis.** Ripple's RLUSD or a regulated equivalent, with agreed
