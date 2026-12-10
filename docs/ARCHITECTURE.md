@@ -47,6 +47,9 @@ donor vault ──▶ one escrow per household per donor ──┬──▶ paid
    transaction. The committee account needs two of three signatures, and its master key is
    disabled, so the ledger itself enforces the quorum. This tolerates one faulty or
    dishonest agent. It is threshold agreement, not Byzantine consensus.
+   When a later reading finds the typhoon stronger on wards it already pays, the watch asks
+   for one review ahead of the fixed rhythm: from the two instruments only, one tier at most,
+   once per typhoon, signed by two agents like any other.
    Later reviews, as ground reports arrive, can add a top-up. A ground report is free text
    written by an accredited field agent and signed with the agent's key; a language model
    turns it into a damage estimate, and the reports agent signs the digest of the reports it

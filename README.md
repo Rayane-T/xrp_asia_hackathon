@@ -53,6 +53,8 @@ Beyond the brief:
   again: no change (signed, no money moves), top up (a zone crosses into a higher tier), or hold
   (reports far above the instruments). Reviews are chained on the ledger, bounded by
   a fixed rhythm, a closing date and the caps, and aid already granted is never taken back.
+  One review may come ahead of the rhythm: when a typhoon strengthens on wards it already pays,
+  the watch asks for it from the two instruments alone, once per typhoon and for one tier.
 - **A field agent on the ground**: on the "Field agent" page (laid out for a phone) an accredited
   agent writes what they see, in any language. The report is signed, a language model (or a
   keyword scorer without a key) turns it into a damage estimate with a reason, and the next review
@@ -77,7 +79,10 @@ Beyond the brief:
   Typhoon Jebi, 4 September 2018, from the agency's best track and the wind Kansai airport
   reported that morning (public archive of the Iowa Environmental Mesonet), each reading at its
   real time (`app/oracle/besttrack.py`, `app/oracle/data/jebi_2018/`). Four readings are
-  refused; the fifth, 13:15 in Osaka, is attested. An invented approaching typhoon can also be
+  refused; the fifth, 13:15 in Osaka, is attested at tier 1; at the sixth, 13:30, the wind has
+  risen from 29 to 41 m/s and the wards go to tier 2. That rise is the one review the rules
+  allow ahead of the fixed rhythm (`oracle.review.early_rise`): once per typhoon, one tier,
+  from the two instruments only, signed by two agents like any other. An invented approaching typhoon can also be
   played, to show a bulletin that is too old being set aside. Where a storm area is not round
   the rules say which radius places a ward (`oracle.official.JP.asymmetric`: the mean of its
   two sides, as the agency sizes a cyclone, or the narrow side).
@@ -101,14 +106,15 @@ Beyond the brief:
 
 ## Status
 
-Everything below passes on a local standalone node: 259 automated tests, including the
+Everything below passes on a local standalone node: 263 automated tests, including the
 attacks that must fail, with none skipped (last full run: 10 December 2026, with the typhoon
-scenario, the two signals, the watch and the replay of Typhoon Jebi). The same day the demo of
+scenario, the two signals, the watch, the replay of Typhoon Jebi and the early review). The same day the demo of
 [docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md) was played through the dashboard on that node: the
-watch replays Jebi and attests it at the fifth reading only (13:15 in Osaka, tier 1), 50
-escrows for 25 households, claim, a flood on two of the same wards (10 households already
-reached, all paid the difference only), live expiry and return, and the ledger-only audit
-reporting 78 escrows checked with no finding.
+watch replays Jebi, attests it at the fifth reading (13:15 in Osaka, tier 1, 50 escrows) and
+raises it to tier 2 at the sixth (64 more), 114 escrows for 25 households, claim, a flood on
+two of the same wards (10 households already reached, 8 paid the difference, 2 nothing more),
+live expiry and return, and the ledger-only audit reporting 135
+escrows checked with no finding.
 
 The Devnet runs below date from 7 December, when the scenario was still a simulated earthquake.
 They exercised the same vault, Batch, escrow, credential and expiry code. The typhoon scenario
