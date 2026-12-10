@@ -65,6 +65,12 @@ dashboard have run on a local node. **Say exactly that, no more.**
 
 ## If there is time, or for questions
 
+- **A gift, long after the storm.** Page "Give": a private giver chooses the typhoon and one
+  ward, gives 300 RLUSD. The table shows the payment, the deposit in the vault and the escrows,
+  each with its transaction. On a household's page of that ward the share waits like any other
+  grant. Say: the giver's wallet is a demo wallet; the payment, the vault and the escrows are
+  real transactions on the ledger. On a donor's page, "Add funds to the pool" does the same for
+  an institutional donor.
 - **The attacks on the oracle.** Scenario "Only the reports source sees damage": one agent
   alone never triggers a payout, there is not even a proposal. The walkthrough page
   (`demo/index.html`, a browser simulation, no ledger) also plays a coordinator who inflates the

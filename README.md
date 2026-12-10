@@ -26,6 +26,7 @@ first aid is still running, and people start trying to be paid twice.
 | Eligibility | A registry of households (salted hashes only), a fraud pre-check before any escrow, and a `RELIEF_VERIFIED` Credential on the ledger before any release | `app/registry.py`, `app/fraud/precheck.py`, `app/identity/` |
 | Programmable disbursement | A 2 of 3 multisigned attestation of the wind per ward triggers one conditional token escrow per household and per donor, created in all-or-nothing Batches from a Single Asset Vault | `app/oracle/`, `app/disburse/` |
 | Layered donors | National, prefecture and NGO layers, each with its own area, people, minimum damage tier, amount, cap and spending window, all in one public file | `rules.yaml`, `app/rules/engine.py` |
+| An open pool: private givers, at any time | Beside the three institutional donors, anyone can give by sending RLUSD to the community account, before a typhoon or months after it. A gift that names a disaster, or one ward of it, is shared at once among the households that disaster paid there, as escrows with the same identity check; an open gift is shared at the next disaster. In proportion to household size and damage tier, at most 400 RLUSD of gifts per household and per disaster. What nobody claims returns to the community layer. An institutional donor can also add funds to its layer at any time. Page `/give` | `app/disburse/gifts.py`, `rules.yaml` (`community`), `scripts/audit.py` (check G) |
 | Expiry and return | Every escrow carries `CancelAfter`. After it, the keeper submits an `EscrowCancel` (anyone may), the ledger refunds the donor and nobody else, and the refund goes back into the vault. Shown live in the demo | `app/disburse/keeper.py` |
 | High volume under fraud pressure | One Batch per group of escrows; duplicate identity, shared wallet, address stacking and denylist before payout; collector detection, freeze and clawback after it, behind a human confirmation | `app/disburse/batch.py`, `app/fraud/` |
 | Duplicates across two overlapping disasters | One person registered in two disaster areas is rejected at the second registration. A household reached by a second disaster while aid from the first is still running is not paid twice: it receives what the second gives, with the 20 % repeat top-up, less what it already holds, and never more than the donor's cap. The ledger-only audit checks it | `app/rules/engine.py`, `app/disburse/engine.py`, `scripts/audit.py` |
@@ -154,6 +155,7 @@ dashboard. These pass on the local node only.
 | Hold council: agents' debate, 3 of 5 signatures, review under the decision, audit | Works locally with the scripted voice (ledger test run on 8 December 2026). The Claude voice has not been run for a hold on a ledger |
 | Need committee: a paragraph per household instead of a category, agents that discuss its need score, band, hash on the ledger | Added on 10 December 2026. The discussion, its checks and the rules pass their unit tests with the scripted voice. Not yet run against a ledger or with the Claude voice; the escrow counts and amounts quoted above date from before it and will differ |
 | Rules engine, three donor layers, caps and windows, overlapping disasters paid once | Works locally (ledger test and dashboard run of 10 December 2026) |
+| Gifts from private people, funds added by a donor at any time | Written on 10 December 2026. Tested with a stand-in for the ledger (`tests/test_gifts.py`, `tests/test_gifts_db.py`): the split, the cap, open gifts, the routes, the audit. **Not yet run on a ledger**: `tests/test_gifts_ledger.py` is the test to run |
 | Oracle committee, 2 of 3 multisig attestation, three hazards | Works locally. The typhoon needs two signals at once, the JMA bulletin and wellbian's wind: the logic and the watch are tested locally with answers in the shape of both services. wellbian was read for real on a calm day. JMA's list of active typhoons was read for real and was empty; the format of the bulletin of an active typhoon was checked against the code of JMA's own page, but no real bulletin has ever been parsed. The typhoon and the flood of the demo are simulated |
 | Fraud pre-check, Credentials, release gate | Works locally; the ID check is simulated |
 | Offline claim, two-tier mesh, sealing, receipts, revocation | Works locally; both radios are simulated |
@@ -263,6 +265,11 @@ real 2 of 3 attestation, right tier for the attested score, right area, amount a
 cap, expiry window, and no token leaving a donor account by any other road. It exits non-zero
 on any finding. It cannot judge the off-chain ID check or the registry itself.
 
+The community layer, funded by private people, has its own check (G): it locked no more than it
+was given, each of its escrows is for a household of a ward an attested disaster paid, an escrow
+that cites a gift went where the gift said, and one household never holds more than the cap of
+gifts for one disaster.
+
 ## Layout
 
 ```
@@ -279,6 +286,7 @@ app/disburse/escrow.py   token escrows: create, finish, cancel, lookup
 app/disburse/batch.py    Batch of withdraw + escrows, as atomic as the node allows
 app/disburse/engine.py   attested disaster -> escrows
 app/disburse/keeper.py   finish on claim, cancel on expiry, re-deposit
+app/disburse/gifts.py    gifts from private people: received from the ledger, pooled, shared out; funds a donor adds
 app/oracle/fusion.py     measure -> sub-score scales, robust weighted fusion
 app/oracle/agents.py     the agents and their signed message protocol
 app/oracle/attest.py     2 of 3 multisigned OracleSet attestation, strict read-back

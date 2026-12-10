@@ -80,6 +80,11 @@ donor vault ──▶ one escrow per household per donor ──┬──▶ paid
    personal data and stay in the database. The ledger carries the hash of the discussion: in
    one anchoring transaction when the committee has sat, and in the memo of every escrow
    paid on that score.
+   The pool is also open to private people, at any time. A gift is a payment of RLUSD to the
+   community account; its memo may name a disaster and a ward. A gift for a disaster is
+   shared at once among the households that disaster paid, days or months later, in
+   proportion to household size and damage tier and under a cap per household; an open gift
+   waits for the next disaster. What nobody claims returns to the community layer.
 3. **Money locked.** Donor funds sit in a shared vault. The engine re-reads the attestation
    from the ledger, then creates the escrows in all-or-nothing batches.
 4. **Person verified.** After an ID check, the household's wallet accepts an identity
@@ -109,6 +114,7 @@ a public node with no database and no key, the rule on overlapping disasters inc
 | Rules and allocation | `rules.yaml`, `app/rules/engine.py` |
 | Need committee: paragraph, discussion, band, hash on the ledger | `app/needs/`, `scripts/assess.py` |
 | Vault, escrows, batches, keeper | `app/disburse/` |
+| Gifts from private people, funds added at any time | `app/disburse/gifts.py`, page `/give` |
 | Identity credential and release gate | `app/identity/` |
 | Offline claim, two-tier mesh, encryption, receipt, revocation | `app/offline/` |
 | Fraud checks | `app/fraud/` |

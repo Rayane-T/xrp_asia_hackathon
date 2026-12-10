@@ -695,3 +695,57 @@ long period (its single reading is what the tests and the demo exercise).
   (the attestation, the escrows) is on the ledger and in the database.
 - One reading costs six calls to wellbian for the two cities; the free tier allows 120 an
   hour, so the watch should not run faster than every five minutes without a key.
+
+## 11. An open pool: gifts from private people, at any time (10 December 2026)
+
+The project owner asked that private people (a philanthropist, anyone) can take part in the pool
+beside the three donors, and that anyone, a donor or a private person, can add money at any time,
+also days or months after a disaster, having seen the damage in a ward.
+
+### What was there before
+
+- Three fixed donor layers, funded once by `scripts/bootstrap.py`. The vault is public, so
+  anyone could deposit into it, but the engine spends only the shares of the three layer
+  accounts: a stranger's deposit would have reached nobody.
+- A donor could add funds in fact, not by design: the keeper re-deposits whatever sits loose on
+  a layer account, but only for accounts that had already funded an escrow, with no button and
+  no record.
+- A disaster was paid once. Nothing could be given for it afterwards.
+
+### What changed
+
+| # | Decision | Why | Instead of |
+| --- | --- | --- | --- |
+| 140 | A fourth layer, COMMUNITY, with its own account. A gift is an ordinary Payment of RLUSD to that account, from any wallet, with no agreement of the operator. The keeper reads the account's transactions, records each gift once (table `gifts`, a cache of the ledger) and deposits it in the same vault | A private person has no rules of their own to publish, so they are not a layer each; one shared layer keeps "a layer pays only from its own share" true. A plain payment is the lowest barrier there is | Letting anyone deposit in the vault directly (their shares would be theirs alone, and unspendable by the engine); one layer per giver |
+| 141 | The memo of a gift may name a disaster, and one ward of it: `{"p":"gift","d":…,"z":…,"n":…}`. Such a gift is shared at once among the active households of the wards that disaster paid (tier 1 or more), or of the one ward, however long ago. Each share is an escrow like any other: same identity check, a spending window of its own (`community.window`), and a memo that cites the gift's transaction | This is the gift made after seeing the damage. The trace is whole on the ledger: payment, deposit, escrow citing the payment, claim | Keeping a late gift for the next disaster |
+| 142 | A gift that names nothing, or a disaster the programme never paid, is an open gift: it waits in the community layer and is shared at the first payment of the next disaster, among all the wards it pays | The giver's money should reach people, and the next disaster is where the need is | Refusing or returning it |
+| 143 | The split: in proportion to the household factor (size) times the tier multiplier of the ward, both from the rules. At most `community.household_cap` (400 RLUSD) of gifts per household and per disaster; a household at its cap leaves its part to the others; what cannot be shared stays as an open gift. No share below `community.min_share` (0.5), since every escrow locks XRP reserve. Rounded down to the cent. Chosen by default, shown to the project owner, not yet confirmed by them | The same two public factors as the grants, so anyone can recompute a share. A cap keeps one large gift from making one ward's households rich while the rest waits | Equal shares; no cap |
+| 144 | An unclaimed share returns, at expiry, to the community layer and becomes an open gift. It does not go back to the giver. Chosen by default, shown to the project owner, not yet confirmed by them | The ledger refunds the escrow's owner, which is the community account; sending it on to the giver would be a direct payment out of a layer, which the audit forbids for good reason. The giver gave to relief, not to one household | Refunding the giver |
+| 145 | Gifts change nothing in what the rules give: the community layer is left out when the engine counts what a household already holds from overlapping disasters | A household must not lose part of its grant, or gain a repeat top-up, because a stranger was generous | Counting gifts as aid already held |
+| 146 | A donor adds funds to its layer at any time by sending RLUSD to its layer account; the keeper now deposits it for every layer of the rules, also one that never paid. The donor's page has a button for the demo, where the issuer stands for the donor's bank | The first funding was the only one | Running bootstrap again |
+| 147 | The audit has a check G for the community layer, from the ledger alone: never more locked than was given (money that came back may be shared again); each escrow is for a ward an attested disaster paid, at the tier its score gives; an escrow citing a gift goes where the gift said, and the escrows of one gift never pass it; one household never holds more than the cap for one disaster; and check E applies (no token leaves by another road). The addresses file gains a `community` entry: run `scripts/audit.py --export` again | An open pool must be as checkable as the rest | Trusting the gifts table |
+| 148 | The demo's giver is one wallet, `Philanthropist`, that first receives the test RLUSD it gives. The name a giver shows is their own choice, goes in the public memo, and is cut to 40 plain characters | A jury cannot bring a wallet with a trust line to our test token. A name on a public ledger is personal data only if the giver puts it there | A wallet per visitor |
+
+### What was run
+
+- 10 December 2026, with Postgres 16 and a stand-in for the ledger: the split, the cap across
+  gifts, open and misaddressed gifts, a share that came back, the routes and their validation,
+  the pages, the audit's check G with each violation (`tests/test_gifts.py`,
+  `tests/test_gifts_db.py`).
+- **Not run on any ledger yet.** `tests/test_gifts_ledger.py` is written for it: gift, deposit,
+  escrows, claim, expiry and return, funds added by a donor. The machine where this was written
+  reaches neither Devnet nor a local node.
+
+### To do on an existing set-up
+
+`python scripts/upgrade_db.py` (adds the gifts table), `python scripts/bootstrap.py` (creates the
+two accounts), `python scripts/audit.py --export`. `rules.yaml` gained the `community` section, so
+its hash changed: attestations made before are under the earlier version of the rules.
+
+### Still open
+
+- Decisions 143 and 144 are defaults awaiting the project owner's word.
+- A gift is shared among households of the registry as it is on the day of the gift.
+- If the process stops while a gift is being shared, the gift stays marked as being shared; its
+  money is safe in the pool and goes out as an open gift at the next disaster.
+- The community layer needs XRP reserve for its escrows like any layer (200 at bootstrap).
