@@ -100,6 +100,12 @@ Beyond the brief:
 - **Audit from the ledger alone**: `scripts/audit.py` needs no database and no key.
 - **Fraud after payout**: collector detection on the payment graph, then freeze and clawback
   behind a human confirmation.
+- **From the storm to the wallet, animated**: open `demo/relief-flow.html` in a browser, full screen. Two and a half
+  minutes, no node and no server: the wind of Typhoon Jebi over the map, a mark where each source reports, the two
+  signatures out of three, the attested wards crossed with the registry, then the money from the vault into Batches
+  of escrows, the identity check, and each escrow paid to its household or returned to its donor. The readings,
+  scores, households and amounts are the ones the code produces; who claims is scripted. Space pauses, the arrow
+  keys change chapter.
 - **Interactive walkthrough**: open `demo/index.html` in a browser. It is a simulation of the
   protocol (no node, no server) with a guided demo. See also the
   [demo script](docs/DEMO_SCRIPT.md) (four and a half minutes) and the [one-page architecture](docs/ARCHITECTURE.md).
