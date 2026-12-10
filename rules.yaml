@@ -175,6 +175,14 @@ donors:
     window: {real_days: 7, demo_seconds: 300}
     use: [shelter, food]
 
+community:                      # gifts from private people, at any time: see app/disburse/gifts.py
+  account: DonorCommunity       # anyone may send RLUSD here; a relief/v1 memo can name a disaster and a ward
+  min_gift: 1                   # RLUSD. A smaller payment is still pooled, as an open gift
+  min_share: 0.5                # no escrow below this: every escrow locks XRP reserve on its owner
+  household_cap: 400            # the most one household holds from gifts for one disaster
+  window: {real_days: 30, demo_seconds: 420}
+  use: [any]
+
 fraud:
   max_households_per_address: 3
   hold_score: 50

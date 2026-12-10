@@ -86,7 +86,8 @@ def run(
                 # escrow past its expiry can no longer be paid, even before the keeper cancels it).
                 # The rules give this disaster's amount less that (app/rules/engine.py, allocate).
                 "SELECT layer, COALESCE(sum(amount), 0) AS total FROM allocations "
-                "WHERE household_id = %s AND (state = 'pending' "
+                # A gift from private people is not a grant of the rules and changes none of them.
+                "WHERE household_id = %s AND layer <> 'COMMUNITY' AND (state = 'pending' "
                 "OR (state IN ('open', 'released') AND cancel_after > %s)) GROUP BY layer",
                 (h["id"], now),
             ).fetchall()
@@ -156,6 +157,30 @@ def run(
 
     summary = {"disaster": disaster_id, "households": len(households), "created": 0, "failed": 0, "layers": {},
                "overlap": overlap}
+    fund(pending, summary, now)
+    if revision == 1:
+        # Open gifts from private people wait in the community layer for the next disaster.
+        # Their share-out never stands in the way of the grants the rules give.
+        try:
+            from app.disburse import gifts
+
+            summary["community"] = gifts.distribute_open(disaster_id)
+        except Exception:
+            log.exception("%s: open gifts were not shared out", disaster_id)
+    return summary
+
+
+def fund(pending: Mapping[str, List[dict]], summary: Dict[str, Any], now: int) -> Dict[str, Any]:
+    """Create the escrows of allocation rows already written as 'pending', layer by layer.
+
+    `pending` maps the keystore name of a layer account to its rows. Each row carries the memo
+    of its escrow in `_memo`. A layer pays only from its own share of the pool: rows it cannot
+    fund are marked failed, and nothing is taken from another layer.
+    """
+    settings = get_settings()
+    ks = KeyStore()
+    issuer = ks.meta("issuer")
+    vault_id = ks.meta("vault_id") or None
     for account, rows in pending.items():
         layer_wallet = ks.wallet(account)
         with db.advisory_lock(f"layer:{layer_wallet.address}"):
@@ -203,7 +228,7 @@ def run(
                         (f"household:{row['household_id']}", "aid_waiting",
                          f"{row['amount']} RLUSD from {row['layer']} is waiting for you"
                          + (" (the difference with the aid you already hold from another disaster)"
-                            if row["_overlap"] else ""),
+                            if row.get("_overlap") else "") + row.get("_note", ""),
                          res["batch_hash"] or res["hash"]),
                     )
                     summary["created"] += 1

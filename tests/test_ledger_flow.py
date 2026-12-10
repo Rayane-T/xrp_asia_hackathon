@@ -87,7 +87,8 @@ def test_household_cap_holds_across_overlapping_disasters(disaster):
     # The cap applies to grants whose spending windows overlap, so look at the running windows.
     rows = db.query(
         "SELECT household_id, layer, sum(amount) AS total FROM allocations "
-        "WHERE state IN ('open', 'released') AND cancel_after > %s GROUP BY household_id, layer",
+        "WHERE state IN ('open', 'released') AND cancel_after > %s AND layer <> 'COMMUNITY' "  # gifts: own cap
+        "GROUP BY household_id, layer",
         (xc.ledger_time(),))
     caps = {"NATIONAL": 2000, "PREFECTURE": 800, "NGO": 600}
     assert rows and all(r["total"] <= caps[r["layer"]] for r in rows)
@@ -159,7 +160,8 @@ def test_a_flood_that_follows_the_typhoon_pays_the_difference_and_never_twice(di
     first = engine.run(typhoon, "typhoon", {zone: 65}, attestation_hash="1A" * 32, simulated=True)
     assert first["created"] > 0 and first["failed"] == 0 and first["overlap"]["households"] == 0
     held = defaultdict(dict)
-    for row in db.query("SELECT household_id, layer, amount FROM allocations WHERE disaster_id = %s", (typhoon,)):
+    for row in db.query("SELECT household_id, layer, amount FROM allocations WHERE disaster_id = %s "
+                        "AND layer <> 'COMMUNITY'", (typhoon,)):
         held[row["household_id"]][row["layer"]] = row["amount"]
 
     second = engine.run(flood, "flood", {zone: 65}, attestation_hash="1B" * 32, simulated=True)
@@ -167,7 +169,8 @@ def test_a_flood_that_follows_the_typhoon_pays_the_difference_and_never_twice(di
     assert second["overlap"]["households"] == len(held)
     assert second["overlap"]["difference"] + second["overlap"]["covered"] == len(held)
     paid = defaultdict(dict)
-    for row in db.query("SELECT household_id, layer, amount FROM allocations WHERE disaster_id = %s", (flood,)):
+    for row in db.query("SELECT household_id, layer, amount FROM allocations WHERE disaster_id = %s "
+                        "AND layer <> 'COMMUNITY'", (flood,)):
         paid[row["household_id"]][row["layer"]] = row["amount"]
     assert len(paid) == second["overlap"]["difference"] > 0
     for household_id, layers in held.items():

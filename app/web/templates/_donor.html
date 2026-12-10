@@ -7,6 +7,13 @@
     <div class="stat"><span>Expired and returned</span><b>{{ "{:,.2f}".format(totals.get('expired', 0)) }}</b><span>RLUSD</span></div>
   </div>
   <p class="muted">Escrow owner account: {{ position.address }}</p>
+  {% if community %}<p class="muted">This layer is funded by private people, at any time. <a href="/give">Give, and see every gift</a>.</p>
+  {% elif demo %}<form method="post" action="/donor/{{ layer }}/fund">
+    <label>Add funds to the pool <input type="text" name="amount" value="5000" size="8" inputmode="decimal" required> RLUSD</label>
+    <button type="submit">Add</button> <span class="sim">simulation</span>
+    <span class="muted">At any time, also after a disaster. Outside the demo the donor sends RLUSD to the account above and the keeper deposits it.</span>
+  </form>{% endif %}
+  {% if job %}<p class="msg">{{ job }}</p>{% endif %}
 </section>
 <section>
   <h2>Events</h2>

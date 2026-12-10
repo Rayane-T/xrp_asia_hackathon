@@ -1,0 +1,30 @@
+{% import "_macros.html" as m %}
+{% if job %}<p class="msg">{{ job }}</p>{% endif %}
+<section>
+  <div class="stats">
+    <div class="stat"><span>Given so far</span><b>{{ "{:,.2f}".format(totals.given) }}</b><span>RLUSD in {{ totals.n }} gifts</span></div>
+    <div class="stat"><span>Waiting in the pool</span><b>{{ "{:,.2f}".format(position.available if position else 0) }}</b><span>RLUSD, for the next disaster</span></div>
+    <div class="stat"><span>Locked for households</span><b>{{ "{:,.2f}".format(reached.get('open', 0)) }}</b><span>RLUSD</span></div>
+    <div class="stat"><span>Claimed by households</span><b>{{ "{:,.2f}".format(reached.get('released', 0)) }}</b><span>RLUSD</span></div>
+  </div>
+  {% if position %}<p class="muted">Community account: {{ position.address }}. From your own wallet: a Payment of RLUSD to this account. To name a disaster and a ward, add a memo of type relief/v1 with {"p":"gift","d":"disaster id","z":"zone code","n":"name to show"}.</p>
+  {% else %}<p class="muted">The community account does not exist yet: run scripts/bootstrap.py.</p>{% endif %}
+  {% if rules %}<p class="muted">Sharing rule, from rules.yaml: in proportion to household size and to the damage tier of the ward, at most {{ rules.household_cap }} RLUSD of gifts per household and per disaster.</p>{% endif %}
+</section>
+<section>
+  <h2>Every gift, and where it went</h2>
+  <table>
+    <tr><th>When</th><th>From</th><th class="num">Amount</th><th>For</th><th>State</th><th class="num">Shared</th><th class="num">Claimed</th><th class="num">Returned</th><th>Gift</th><th>Deposit</th></tr>
+    {% for g in gifts %}<tr>
+      <td>{{ g.created_at.strftime("%d %b %H:%M") }}</td>
+      <td>{{ g.donor_name or "A private giver" }}<br><span class="muted">{{ g.donor_address[:10] }}…</span></td>
+      <td class="num">{{ "{:,.2f}".format(g.amount) }}</td>
+      <td>{% if g.disaster_id %}{{ g.disaster_id }}{% if g.zone_code %}<br><span class="muted">{{ g.zone_code }}</span>{% endif %}{% else %}<span class="muted">open</span>{% endif %}{% if g.note %}<br><span class="muted">{{ g.note }}</span>{% endif %}</td>
+      <td>{% if g.state == 'distributed' %}{{ g.escrows }} escrows{% elif g.state == 'distributing' %}sharing out{% elif g.disaster_id %}{{ g.state }}{% else %}waits for the next disaster{% endif %}</td>
+      <td class="num">{{ "{:,.2f}".format(g.distributed) }}</td>
+      <td class="num">{{ "{:,.2f}".format(g.released) }}</td>
+      <td class="num">{{ "{:,.2f}".format(g.returned) }}</td>
+      <td>{{ m.tx(g.tx_hash, explorer) }}</td><td>{{ m.tx(g.deposit_hash, explorer) }}</td>
+    </tr>{% else %}<tr><td colspan="10" class="muted">No gift yet.</td></tr>{% endfor %}
+  </table>
+</section>

@@ -13,6 +13,7 @@ import logging
 import re
 import threading
 import time
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from urllib.parse import quote, urlsplit
 from typing import Any, Callable, Dict, List
@@ -25,7 +26,7 @@ from fastapi.templating import Jinja2Templates
 from app import db, registry, xrpl_client as xc
 from app.api import verify_app
 from app.config import get_settings
-from app.disburse import engine, keeper, pool
+from app.disburse import engine, gifts, keeper, pool
 from app.fraud import posthoc, precheck
 from app.identity import verify
 from app.needs import assess as needs
@@ -42,7 +43,9 @@ app.mount("/static", StaticFiles(directory=str(WEB / "static")), name="static")
 
 app.include_router(verify_app.router)
 
-LAYERS = {"NATIONAL": "DonorNational", "PREFECTURE": "DonorPrefecture", "NGO": "DonorNGO"}
+LAYERS = {"NATIONAL": "DonorNational", "PREFECTURE": "DonorPrefecture", "NGO": "DonorNGO",
+          gifts.LAYER: "DonorCommunity"}  # the last one is funded by private people: see /give
+MAX_GIFT = Decimal(1_000_000)
 WALLET_RE = re.compile(r"^r[1-9A-HJ-NP-Za-km-z]{24,34}$")
 DISASTER_RE = re.compile(r"^[A-Z]{2}-SIM-[0-9]{6,12}$")
 ZONE_RE = re.compile(r"^[A-Z]{2}-[0-9]{2}-[0-9]{3}$")
@@ -109,6 +112,8 @@ def _positions() -> List[Dict[str, Any]]:
     issuer, vault = ks.meta("issuer"), ks.meta("vault_id") or None
     out = []
     for layer, account in LAYERS.items():
+        if not ks.has(account):
+            continue  # a set-up from before this layer existed: scripts/bootstrap.py adds it
         p = pool.position(ks.address(account), issuer, vault)
         locked = db.one("SELECT COALESCE(sum(amount), 0) AS t FROM allocations WHERE layer = %s AND state = 'open'",
                         (layer,))["t"]
@@ -782,7 +787,9 @@ def donor_fragment(request: Request, layer: str):
     if layer not in LAYERS:
         raise HTTPException(status_code=404)
     now = xc.ledger_time()
-    position = next(p for p in _positions() if p["layer"] == layer)
+    position = next((p for p in _positions() if p["layer"] == layer), None)
+    if position is None:
+        raise HTTPException(status_code=409, detail="this layer has no account yet: run scripts/bootstrap.py")
     totals = {r["state"]: r["total"] for r in db.query(
         "SELECT state, sum(amount) AS total FROM allocations WHERE layer = %s GROUP BY state", (layer,))}
     rows = db.query(
@@ -794,7 +801,107 @@ def donor_fragment(request: Request, layer: str):
     feed = db.query("SELECT kind, body, tx_hash, created_at FROM notifications WHERE audience = %s "
                     "ORDER BY id DESC LIMIT 10", (f"donor:{layer}",))
     return templates.TemplateResponse(request, "_donor.html", _ctx(
-        request, layer=layer, position=position, totals=totals, rows=rows, feed=feed))
+        request, layer=layer, position=position, totals=totals, rows=rows, feed=feed,
+        job=_jobs.get(f"fund:{layer}"), community=layer == gifts.LAYER))
+
+
+def _amount(text: str) -> Decimal:
+    """A whole or decimal amount of RLUSD typed in a form, to the cent."""
+    try:
+        amount = Decimal(text.strip())
+    except (InvalidOperation, ValueError):
+        raise HTTPException(status_code=422, detail="the amount is not a number")
+    if not amount.is_finite() or amount < 1 or amount > MAX_GIFT or amount != amount.quantize(Decimal("0.01")):
+        raise HTTPException(status_code=422, detail="between 1 and 1,000,000 RLUSD, to the cent")
+    return amount
+
+
+def _fund_job(layer: str, amount: Decimal) -> None:
+    key = f"fund:{layer}"
+    try:
+        gifts.add_funds(layer, LAYERS[layer], amount)
+        _jobs[key] = f"{amount} RLUSD added to the pool"
+    except Exception as exc:
+        log.exception("adding funds failed")
+        _jobs[key] = f"failed: {type(exc).__name__}"
+
+
+@app.post("/donor/{layer}/fund")
+def donor_fund(layer: str, amount: str = Form(..., max_length=16)):
+    """A donor adds money to its layer, at any time. Demo: the issuer stands for the donor's bank."""
+    _demo_only()
+    if layer not in LAYERS or layer == gifts.LAYER:
+        raise HTTPException(status_code=404)
+    value = _amount(amount)
+    _jobs[f"fund:{layer}"] = "sending to the pool"
+    threading.Thread(target=_fund_job, args=(layer, value), daemon=True).start()
+    return RedirectResponse(f"/donor/{layer}", status_code=303)
+
+
+# ----------------------------------------------------------------------- give
+def _paid_wards() -> List[Dict[str, Any]]:
+    """Every ward a disaster paid, newest disaster first: what a gift can be given for."""
+    return db.query(
+        "SELECT d.id AS disaster_id, d.created_at, zs.zone_code, z.name, zs.tier FROM disasters d "
+        "JOIN zone_scores zs ON zs.disaster_id = d.id JOIN zones z ON z.zone_code = zs.zone_code "
+        "WHERE zs.tier >= 1 ORDER BY d.created_at DESC, zs.zone_code LIMIT 60")
+
+
+@app.get("/give", response_class=HTMLResponse)
+def give_page(request: Request):
+    disasters: Dict[str, List[Dict[str, Any]]] = {}
+    for row in _paid_wards():
+        disasters.setdefault(row["disaster_id"], []).append(row)
+    return templates.TemplateResponse(request, "give.html", _ctx(request, disasters=disasters))
+
+
+@app.get("/frag/give", response_class=HTMLResponse)
+def give_fragment(request: Request):
+    position = next((p for p in _positions() if p["layer"] == gifts.LAYER), None)
+    rows = db.query(
+        "SELECT g.*, COALESCE(a.released, 0) AS released, COALESCE(a.locked, 0) AS locked, "
+        "COALESCE(a.returned, 0) AS returned FROM gifts g LEFT JOIN LATERAL ("
+        "SELECT sum(amount) FILTER (WHERE state = 'released') AS released, "
+        "sum(amount) FILTER (WHERE state = 'open') AS locked, "
+        "sum(amount) FILTER (WHERE state = 'expired') AS returned FROM allocations "
+        "WHERE layer = %s AND disaster_id = g.disaster_id AND tranche = %s + g.id) a ON TRUE "
+        "ORDER BY g.id DESC LIMIT 40", (gifts.LAYER, gifts.OPEN_TRANCHE))
+    totals = db.one("SELECT COALESCE(sum(amount), 0) AS given, count(*) AS n FROM gifts")
+    reached = {r["state"]: r["total"] for r in db.query(
+        "SELECT state, sum(amount) AS total FROM allocations WHERE layer = %s GROUP BY state", (gifts.LAYER,))}
+    return templates.TemplateResponse(request, "_give.html", _ctx(
+        request, position=position, gifts=rows, totals=totals, reached=reached, job=_jobs.get("give"),
+        rules=gifts.config(rules_engine.load_rules(get_settings().rules_path))))
+
+
+def _give_job(amount: Decimal, name: str, disaster_id: str, zone: str) -> None:
+    try:
+        gifts.give(amount, name, disaster_id, zone)
+        _jobs["give"] = "gift received on the ledger; putting it in the pool"
+        shared = gifts.intake()
+        mine = next((g for g in shared if g.get("escrows")), None)
+        _jobs["give"] = (f"{mine['distributed']} RLUSD shared among {mine['escrows']} households" if mine
+                         else "gift received and pooled")
+    except Exception as exc:
+        log.exception("gift failed")
+        _jobs["give"] = f"failed: {type(exc).__name__}"
+
+
+@app.post("/give")
+def give(amount: str = Form(..., max_length=16), name: str = Form("", max_length=80),
+         target: str = Form("", max_length=64)):
+    """Demo: a private giver's wallet pays the community account, as anyone's wallet could."""
+    _demo_only()
+    value = _amount(amount)
+    disaster_id, _, zone = target.partition("|")
+    if disaster_id and not ANY_DISASTER_RE.match(disaster_id) or zone and not ZONE_RE.match(zone):
+        raise HTTPException(status_code=422, detail="unknown disaster or ward")
+    if disaster_id and not any(w["disaster_id"] == disaster_id and (not zone or w["zone_code"] == zone)
+                               for w in _paid_wards()):
+        raise HTTPException(status_code=422, detail="unknown disaster or ward")
+    _jobs["give"] = "sending the gift"
+    threading.Thread(target=_give_job, args=(value, name, disaster_id, zone), daemon=True).start()
+    return RedirectResponse("/give", status_code=303)
 
 
 @app.get("/healthz")

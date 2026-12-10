@@ -12,7 +12,9 @@ from decimal import Decimal
 from typing import Any, Callable, Dict, List, Optional
 
 from app import conditions, db, xrpl_client as xc
+from app.config import get_settings
 from app.disburse import escrow as esc, pool
+from app.rules import engine as rules_engine
 from app.secrets_store import KeyStore, decrypt
 
 log = logging.getLogger("keeper")
@@ -128,15 +130,22 @@ def reconcile() -> List[Dict[str, Any]]:
     """Safety net: no aid money may sit loose in a donor layer account.
 
     Under the layer's lock nothing is in flight, so anything loose is a refund whose
-    deposit was interrupted (a crash, an escrow cancelled by a third party). Return it.
+    deposit was interrupted (a crash, an escrow cancelled by a third party), or money a
+    donor has just added to its layer. Either way it belongs in the pool.
     """
     ks = KeyStore()
     issuer, vault_id = ks.meta("issuer"), ks.meta("vault_id") or None
     out = []
     if not vault_id:
         return out
-    for row in db.query("SELECT DISTINCT owner_address FROM allocations"):
-        owner = row["owner_address"]
+    # Every layer of the rules, so money a donor adds at any time joins the pool even before
+    # that layer has funded its first escrow, and every account that ever owned one.
+    rules = rules_engine.load_rules(get_settings().rules_path)
+    names = [cfg["account"] for cfg in rules["donors"].values()]
+    names += [rules["community"]["account"]] if rules.get("community") else []
+    owners = {ks.address(name) for name in names if ks.has(name)}
+    owners |= {row["owner_address"] for row in db.query("SELECT DISTINCT owner_address FROM allocations")}
+    for owner in sorted(owners):
         if pool.loose_balance(owner, issuer) <= 0:
             continue
         with db.advisory_lock(f"layer:{owner}"):
@@ -187,6 +196,13 @@ def run_forever(interval: float = 3.0) -> None:
         try:
             for item in sweep():
                 log.info("expired and returned: %s", item)
+            try:  # before reconcile, so a gift's own deposit is the one recorded with it
+                from app.disburse import gifts
+
+                for item in gifts.intake():
+                    log.info("gift received: %s", item)
+            except Exception:
+                log.exception("gift intake failed")
             for item in reconcile():
                 log.info("loose funds returned to the pool: %s", item)
             settled = resolve_pending()

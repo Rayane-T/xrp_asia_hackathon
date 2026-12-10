@@ -1,7 +1,7 @@
 """Bring a database that already exists up to date, without touching its rows.
 
 A new database gets its whole schema from db/init when its volume is first created. One that
-was created before ground reports, the identity provider or need scores existed lacks their
+was created before ground reports, the identity provider, need scores or private gifts existed lacks their
 tables and columns; this script adds them (as the database owner, since the application's own
 role may not create tables), gives the field agents their signing keys, and replaces each
 household's old one-word category by the paragraph on its situation. Safe to run more than once.
@@ -27,8 +27,8 @@ from app.rules import engine as rules_engine  # noqa: E402
 from app.secrets_store import KeyStore  # noqa: E402
 
 ADDED = [ROOT / "db" / "init" / "02_field_reports.sql", ROOT / "db" / "init" / "02_kyc_sessions.sql",
-         ROOT / "db" / "init" / "02_needs.sql"]
-TABLES = ["field_reports", "kyc_sessions", "need_assessments"]
+         ROOT / "db" / "init" / "02_needs.sql", ROOT / "db" / "init" / "02_gifts.sql"]
+TABLES = ["field_reports", "kyc_sessions", "need_assessments", "gifts"]
 
 
 def main() -> int:

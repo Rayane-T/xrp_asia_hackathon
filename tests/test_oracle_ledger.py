@@ -290,7 +290,8 @@ def test_ground_reports_from_field_agents_drive_reviews_no_change_top_up_hold_se
 
     def tranches():
         return {r["tranche"] for r in db.query(
-            "SELECT tranche FROM allocations WHERE disaster_id = %s AND state <> 'failed'", (disaster_id,))}
+            "SELECT tranche FROM allocations WHERE disaster_id = %s AND state <> 'failed' "
+            "AND layer <> 'COMMUNITY'", (disaster_id,))}
 
     # 1. Moderate damage, in line with the instruments: signed, no money moves.
     moderate = send("Field-Sato", "Several roofs damaged and the main road is blocked. Some families need help.")

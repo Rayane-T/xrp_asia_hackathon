@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block main %}
+<h1>Give to the relief pool</h1>
+<section>
+  <p>The pool is open to anyone, not only to the three institutional donors, and at any time: before a typhoon, or days and months after one. A gift is an ordinary payment of RLUSD to the community account. It joins the same vault and reaches households as escrows that only a verified household can claim. What nobody claims returns to the community layer and is shared at the next disaster.</p>
+  {% if demo %}
+  <form method="post" action="/give">
+    <p><label>Your name, if you want it shown <input type="text" name="name" maxlength="40" placeholder="left empty: a private giver"></label></p>
+    <p><label>Amount <input type="text" name="amount" value="500" size="8" inputmode="decimal" required> RLUSD</label></p>
+    <p><label>For
+      <select name="target">
+        <option value="">wherever it is needed next (open gift)</option>
+        {% for disaster_id, wards in disasters.items() %}
+        <option value="{{ disaster_id }}">{{ disaster_id }}: every ward it paid</option>
+        {% for w in wards %}<option value="{{ disaster_id }}|{{ w.zone_code }}">{{ disaster_id }}: {{ w.name }} only (tier {{ w.tier }})</option>{% endfor %}
+        {% endfor %}
+      </select></label></p>
+    <p><button type="submit">Give</button> <span class="sim">simulation</span> <span class="muted">A demo wallet stands for yours. It pays the community account exactly as your own wallet would.</span></p>
+  </form>
+  {% else %}<p class="muted">Send RLUSD from your own wallet to the community account below.</p>{% endif %}
+</section>
+<div data-refresh="/frag/give"></div>
+{% endblock %}

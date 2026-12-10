@@ -26,7 +26,8 @@ from app.rules import engine as rules_engine  # noqa: E402
 from app.secrets_store import KeyStore  # noqa: E402
 
 SYSTEM_ACCOUNTS = ["Issuer", "Programme", "DonorNational", "DonorPrefecture", "DonorNGO",
-                   "Keeper", "IdentityBridge", "OracleCommittee", "HoldCouncil", "Delegate", "Funder", "Collector"]
+                   "Keeper", "IdentityBridge", "OracleCommittee", "HoldCouncil", "Delegate", "Funder", "Collector",
+                   "DonorCommunity", "Philanthropist"]
 DONOR_FUNDING = {"DonorNational": "100000", "DonorPrefecture": "30000", "DonorNGO": "20000"}
 TRUST_LIMIT = "1000000000"
 DONOR_ESCROW_CAPACITY = 200
@@ -138,6 +139,15 @@ def main() -> int:
             pool.deposit(layer, vault_id, issuer.address, format(pos.loose.normalize(), "f"))
         pos = pool.position(layer.address, issuer.address, vault_id)
         log(f"  {name}: in vault {pos.in_vault}, loose {pos.loose}")
+
+    # The community layer starts empty: private people fund it, at any time (app/disburse/gifts.py).
+    # The Philanthropist account stands for a giver's own wallet in the demo.
+    log("community layer: trust lines, room for escrows")
+    xc.top_up(wallets["DonorCommunity"], DONOR_ESCROW_CAPACITY)
+    ensure_trust_line(wallets["DonorCommunity"], issuer.address)
+    ensure_trust_line(wallets["Philanthropist"], issuer.address)
+    pos = pool.position(wallets["DonorCommunity"].address, issuer.address, vault_id)
+    log(f"  DonorCommunity: in vault {pos.in_vault}, loose {pos.loose}")
 
     if settings.database_url:
         log("registry and household wallets")
