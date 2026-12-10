@@ -1,8 +1,9 @@
 """Identity check for a survivor: the JSON routes behind the React page at /verify.
 
-The page (verify-app/) runs Sumsub's WebSDK on the survivor's phone. These routes open the
+The page (verify-app/) runs the provider's check on the survivor's phone: Sumsub's WebSDK, or
+Persona's embedded flow. These routes open the
 check, read its verdict and, on green, let the identity bridge issue the credential and the
-keeper release the aid. When Sumsub is not configured the page falls back to the simulated
+keeper release the aid. When no provider is configured the page falls back to the simulated
 check, which is the same one as on the survivor's dashboard page.
 """
 from __future__ import annotations
@@ -24,13 +25,15 @@ log = logging.getLogger("verify")
 router = APIRouter()
 BUILT = Path(__file__).resolve().parent.parent / "web" / "static" / "verify" / "index.html"
 
-# The only page that loads anything from outside: Sumsub's WebSDK runs in a frame served by
-# Sumsub and needs the camera. Every other page keeps the strict policy set in main.py.
+# The only page that loads anything from outside: the provider's check runs in a frame served
+# by the provider and needs the camera. Every other page keeps the strict policy set in main.py.
 PAGE_HEADERS = {
     "Content-Security-Policy": "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
-                               "frame-src https://*.sumsub.com; frame-ancestors 'none'",
-    "Permissions-Policy": 'camera=(self "https://in.sumsub.com" "https://api.sumsub.com"), '
-                          'microphone=(self "https://in.sumsub.com" "https://api.sumsub.com")',
+                               "frame-src https://*.sumsub.com https://*.withpersona.com; frame-ancestors 'none'",
+    "Permissions-Policy": 'camera=(self "https://in.sumsub.com" "https://api.sumsub.com" '
+                          '"https://inquiry.withpersona.com"), '
+                          'microphone=(self "https://in.sumsub.com" "https://api.sumsub.com" '
+                          '"https://inquiry.withpersona.com")',
 }
 
 
@@ -61,7 +64,7 @@ def _state(household: dict, message: str = "") -> Dict[str, Any]:
                         if registry.salted_hash("household", r["key"]) == household["household_hash"]), "")
     return {
         "household": {"id": household["id"], "zone": household["zone_code"], "wallet": household["wallet_address"]},
-        "provider": "sumsub" if kyc.configured() else "simulated",
+        "provider": kyc.provider() or "simulated",
         "verified": verify.credential_on_ledger(household),
         "check": {"state": session["state"], "detail": session["detail"] or ""} if session else None,
         "grants": [{**g, "amount": float(g["amount"])} for g in grants],
@@ -103,12 +106,11 @@ def verify_session(household_id: int):
     """Open (or continue) the check and hand the page a short-lived token for the WebSDK."""
     household = _household(household_id)
     if not kyc.configured():
-        raise HTTPException(status_code=409, detail="Sumsub is not configured")
+        raise HTTPException(status_code=409, detail="No identity provider is configured")
     if household["status"] != "active":
         raise HTTPException(status_code=409, detail="This household is on hold. Contact the coordinator.")
-    session = kyc.open_session(household_id)
     try:
-        return {"token": kyc.access_token(session["external_user_id"])}
+        return kyc.begin(household_id)
     except kyc.ProviderError as exc:
         raise HTTPException(status_code=502, detail=str(exc))
 
@@ -136,7 +138,7 @@ def verify_sandbox_verdict(household_id: int, body: SandboxVerdict):
         raise HTTPException(status_code=404)
     _household(household_id)
     session = kyc.current(household_id)
-    if not kyc.configured() or session is None or session["state"] not in kyc.OPEN_STATES:
+    if kyc.provider() != "sumsub" or session is None or session["state"] not in kyc.OPEN_STATES:
         raise HTTPException(status_code=409, detail="Start the identity check first.")
     try:
         person = kyc.applicant(session["external_user_id"])
@@ -166,7 +168,7 @@ def verify_simulated(household_id: int, body: Simulated):
 async def sumsub_webhook(request: Request):
     """Sumsub says a review moved. The signature is checked, then the verdict is read from
     Sumsub's API: nothing in the webhook's body is believed except which check to look at."""
-    if not (kyc.configured() and kyc.webhook_secret()):
+    if not (kyc.provider() == "sumsub" and kyc.webhook_secret()):
         raise HTTPException(status_code=404)
     raw = await request.body()
     if len(raw) > 65536 or not kyc.webhook_digest_ok(
@@ -185,4 +187,31 @@ async def sumsub_webhook(request: Request):
         except kyc.ProviderError as exc:
             log.warning("webhook: %s", exc)
             return JSONResponse({"ok": False}, status_code=503)  # Sumsub sends it again later
+    return {"ok": True}
+
+
+@router.post("/webhooks/persona")
+async def persona_webhook(request: Request):
+    """Persona says an inquiry moved. Same rule as for Sumsub: the signature is checked, then
+    the verdict is read from Persona's API."""
+    if not (kyc.provider() == "persona" and kyc._env("PERSONA_WEBHOOK_SECRET")):
+        raise HTTPException(status_code=404)
+    raw = await request.body()
+    if len(raw) > 1048576 or not kyc.persona_webhook_ok(raw, request.headers.get("persona-signature", "")):
+        raise HTTPException(status_code=401)
+    try:
+        inquiry = json.loads(raw)["data"]["attributes"]["payload"]["data"]
+        reference = (inquiry.get("attributes") or {}).get("reference-id") or \
+            (inquiry.get("attributes") or {}).get("reference_id") or ""
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return {"ok": True}  # signed, but not about an inquiry: nothing to do
+    session = kyc.by_external_id(str(reference))
+    if session is not None:
+        try:
+            session = kyc.settle(session)
+            if session["state"] == "approved":
+                log.info("webhook: household %s %s", session["household_id"], _release(session["household_id"]))
+        except kyc.ProviderError as exc:
+            log.warning("webhook: %s", exc)
+            return JSONResponse({"ok": False}, status_code=503)  # Persona sends it again later
     return {"ok": True}

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import SumsubWebSdk from "@sumsub/websdk-react";
-import { api, householdId, type State } from "./api";
+import { Client as PersonaClient } from "persona";
+import { api, householdId, type Launch, type State } from "./api";
 
 const POLL_MS = 4000;
 const POLL_FOR_MS = 15 * 60 * 1000;
@@ -78,7 +79,8 @@ function Simulated({ state, busy, onSubmit }: { state: State; busy: boolean; onS
 export default function App() {
   const id = householdId();
   const [state, setState] = useState<State | null>(null);
-  const [token, setToken] = useState("");
+  const [launch, setLaunch] = useState<Launch | null>(null);
+  const persona = useRef<PersonaClient | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const client = useRef(id === null ? null : api(id)).current;
@@ -101,7 +103,7 @@ export default function App() {
 
   // While the provider's check is open, ask the bridge for the verdict. The bridge reads it
   // from the provider itself; nothing this page says can approve anyone.
-  const open = token !== "" && state !== null && !state.verified && state.check?.state !== "rejected";
+  const open = launch !== null && state !== null && !state.verified && state.check?.state !== "rejected";
   useEffect(() => {
     if (!client || !open) return;
     const started = Date.now();
@@ -112,15 +114,38 @@ export default function App() {
     return () => window.clearInterval(timer);
   }, [client, open]);
 
+  // Once the credential is on the ledger the provider's window has nothing left to show.
+  const verified = state?.verified === true;
+  useEffect(() => {
+    if (verified) persona.current?.destroy();
+  }, [verified]);
+
   if (id === null || !client) return <main className="phone"><p className="msg bad">No household in this address.</p></main>;
   if (state === null)
     return <main className="phone">{error ? <p className="msg bad">{error}</p> : <p className="muted">Loading…</p>}</main>;
+
+  const openPersona = (how: Launch) => {
+    persona.current?.destroy();
+    const flow = new PersonaClient({
+      inquiryId: how.inquiryId,
+      sessionToken: how.sessionToken,
+      environmentId: how.environmentId,
+      onReady: () => flow.open(),
+      // What the flow reports is only a reason to ask the bridge, which reads Persona's API itself.
+      onComplete: () => void client.check().then(setState).catch(() => undefined),
+      onCancel: () => undefined,
+      onError: () => setError("The identity provider's page reported an error."),
+    });
+    persona.current = flow;
+  };
 
   const start = async () => {
     setBusy(true);
     setError("");
     try {
-      setToken((await client.session()).token);
+      const how = await client.session();
+      setLaunch(how);
+      if (how.inquiryId) openPersona(how);
       setState(await client.state());
     } catch (e) {
       setError(e instanceof Error ? e.message : "Something went wrong.");
@@ -150,24 +175,33 @@ export default function App() {
         <Simulated state={state} busy={busy} onSubmit={(nid, face) => void run(() => client.simulated(nid, face))} />
       )}
 
-      {!state.verified && state.provider === "sumsub" && (
+      {!state.verified && state.provider !== "simulated" && (
         <section className="card">
           <h2>Identity check</h2>
-          {token === "" || rejected ? (
+          {launch === null || rejected ? (
             <>
               <p>
                 You will photograph an identity document and take a short selfie video. The photos go to the identity
-                provider (Sumsub) and stay there. The relief programme only learns whether the check passed.
+                provider ({state.provider === "persona" ? "Persona" : "Sumsub"}) and stay there. The relief programme only learns whether the check passed.
               </p>
               <button type="button" disabled={busy} onClick={() => void start()}>
                 {busy ? "Opening…" : rejected ? "Start a new check" : "Start the identity check"}
               </button>
             </>
+          ) : launch.inquiryId ? (
+            <>
+              <p className="muted">
+                The check opens on top of this page. Waiting for the provider's verdict: this page updates by itself.
+              </p>
+              <button type="button" className="ghost" disabled={busy} onClick={() => void start()}>
+                Open the check again
+              </button>
+            </>
           ) : (
             <>
               <SumsubWebSdk
-                accessToken={token}
-                expirationHandler={() => client.session().then((s) => s.token)}
+                accessToken={launch.token ?? ""}
+                expirationHandler={() => client.session().then((s) => s.token ?? "")}
                 config={{ lang: "en" }}
                 options={{ adaptIframeHeight: true }}
                 onMessage={(type: string) => {
@@ -179,7 +213,7 @@ export default function App() {
               <p className="muted">Waiting for the provider's verdict. This page updates by itself.</p>
             </>
           )}
-          {state.demo && token !== "" && !rejected && (
+          {state.demo && state.provider === "sumsub" && launch !== null && !rejected && (
             <div className="sandbox">
               <span className="sim">sandbox</span> Set the provider's verdict by hand:
               <button type="button" className="ghost" disabled={busy} onClick={() => void run(() => client.sandboxVerdict("GREEN"))}>
@@ -189,6 +223,12 @@ export default function App() {
                 Reject
               </button>
             </div>
+          )}
+          {state.demo && state.provider === "persona" && launch !== null && !rejected && (
+            <p className="sandbox">
+              <span className="sim">sandbox</span> In Persona's sandbox, the "Pass verifications" switch at the bottom of
+              the check decides whether it passes or fails.
+            </p>
           )}
           {!state.registryMatch && (
             <p className="muted">

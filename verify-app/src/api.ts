@@ -2,7 +2,7 @@ export type Grant = { disaster_id: string; layer: string; amount: number; state:
 
 export type State = {
   household: { id: number; zone: string; wallet: string };
-  provider: "sumsub" | "simulated";
+  provider: "sumsub" | "persona" | "simulated";
   verified: boolean;
   check: { state: "started" | "pending" | "approved" | "rejected"; detail: string } | null;
   grants: Grant[];
@@ -13,6 +13,10 @@ export type State = {
   network: string;
   message: string;
 };
+
+// What the page needs to show the provider's check: a token for Sumsub's WebSDK, or an inquiry
+// (created by the bridge) for Persona's embedded flow.
+export type Launch = { token?: string; inquiryId?: string; sessionToken?: string; environmentId?: string };
 
 async function call<T>(path: string, body?: unknown): Promise<T> {
   const response = await fetch(path, {
@@ -41,7 +45,7 @@ export const householdId = (): number | null => {
 
 export const api = (id: number) => ({
   state: () => call<State>(`/api/verify/${id}`),
-  session: () => call<{ token: string }>(`/api/verify/${id}/session`, {}),
+  session: () => call<Launch>(`/api/verify/${id}/session`, {}),
   check: () => call<State>(`/api/verify/${id}/check`, {}),
   sandboxVerdict: (answer: "GREEN" | "RED") => call<State>(`/api/verify/${id}/sandbox-verdict`, { answer }),
   simulated: (national_id: string, face_ok: boolean) =>

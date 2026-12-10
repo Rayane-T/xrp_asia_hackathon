@@ -1,4 +1,4 @@
-"""The identity provider (Sumsub): request signing, webhook signature, and what the bridge does
+"""The identity providers (Sumsub, Persona): request signing, webhook signature, and what the bridge does
 with a verdict. Sumsub and the ledger are replaced by stand-ins; the session logic runs on
 Postgres and is skipped without it."""
 import hashlib
@@ -31,7 +31,9 @@ def sumsub(monkeypatch):
     monkeypatch.setenv("SUMSUB_APP_TOKEN", "sbx:test-token")
     monkeypatch.setenv("SUMSUB_SECRET_KEY", "test-secret")
     monkeypatch.setenv("SUMSUB_WEBHOOK_SECRET", "hook-secret")
-    monkeypatch.delenv("SUMSUB_MATCH_REGISTRY", raising=False)
+    for name in ("SUMSUB_MATCH_REGISTRY", "KYC_MATCH_REGISTRY", "KYC_PROVIDER", "PERSONA_API_KEY",
+                 "PERSONA_TEMPLATE_ID"):
+        monkeypatch.delenv(name, raising=False)
     world = {"applicants": {}, "calls": [], "down": False}
 
     def request(method, url, content=None, headers=None, timeout=None):
@@ -172,9 +174,10 @@ def test_an_answer_counts_only_when_the_review_is_completed():
 
 
 def test_provider_routes_do_not_exist_without_keys(client, monkeypatch):
-    for name in ("SUMSUB_APP_TOKEN", "SUMSUB_SECRET_KEY", "SUMSUB_WEBHOOK_SECRET"):
+    for name in ("SUMSUB_APP_TOKEN", "SUMSUB_SECRET_KEY", "SUMSUB_WEBHOOK_SECRET", "PERSONA_API_KEY"):
         monkeypatch.delenv(name, raising=False)
     assert client.post("/webhooks/sumsub", content=b"{}").status_code == 404
+    assert client.post("/webhooks/persona", content=b"{}").status_code == 404
     assert client.get("/verify").status_code == 303
 
 
@@ -270,7 +273,7 @@ def test_sumsub_unreachable_decides_nothing(client, sumsub, ledger, household):
 
 @needs_db
 def test_without_keys_the_page_falls_back_to_the_simulated_check(client, ledger, household, monkeypatch):
-    for name in ("SUMSUB_APP_TOKEN", "SUMSUB_SECRET_KEY"):
+    for name in ("SUMSUB_APP_TOKEN", "SUMSUB_SECRET_KEY", "PERSONA_API_KEY"):
         monkeypatch.delenv(name, raising=False)
     calls = []
 
@@ -296,8 +299,162 @@ def test_the_page_allows_sumsubs_frame_and_camera_and_no_other_page_does(client,
     page = client.get(f"/verify/{household}")
     if page.status_code == 503:
         pytest.skip("the React page is not built")
-    assert "frame-src https://*.sumsub.com" in page.headers["content-security-policy"]
+    assert "frame-src https://*.sumsub.com https://*.withpersona.com" in page.headers["content-security-policy"]
     assert "camera=" in page.headers["permissions-policy"] and '<div id="root">' in page.text
     other = client.get("/donor/NGO").headers
     assert other["content-security-policy"] == "default-src 'self'; frame-ancestors 'none'"
     assert "permissions-policy" not in other
+
+
+# ------------------------------------------------------------------ Persona
+@pytest.fixture()
+def persona(monkeypatch):
+    """A stand-in for Persona's API. `world["inquiries"]` holds what Persona would know."""
+    for name in ("SUMSUB_APP_TOKEN", "SUMSUB_SECRET_KEY", "KYC_PROVIDER", "KYC_MATCH_REGISTRY",
+                 "SUMSUB_MATCH_REGISTRY", "PERSONA_GREEN_STATUSES", "PERSONA_ENVIRONMENT_ID"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("PERSONA_API_KEY", "persona_sandbox_test")
+    monkeypatch.setenv("PERSONA_TEMPLATE_ID", "itmpl_test")
+    monkeypatch.setenv("PERSONA_WEBHOOK_SECRET", "wbhsec_test")
+    world = {"inquiries": {}, "down": False}
+
+    def request(method, url, json=None, headers=None, timeout=None):
+        assert headers["Authorization"] == "Bearer persona_sandbox_test" and headers["Persona-Version"]
+        if world["down"]:
+            raise httpx.ConnectError("no route")
+        path = url.replace(kyc.PERSONA_API, "")
+        if method == "POST" and path == "/inquiries":
+            attributes = json["data"]["attributes"]
+            assert attributes["inquiry-template-id"] == "itmpl_test"
+            inquiry_id = f"inq_{len(world['inquiries']) + 1}"
+            world["inquiries"][inquiry_id] = {"status": "created", "reference-id": attributes["reference-id"],
+                                              "fields": {}}
+            return httpx.Response(201, json={"data": {"type": "inquiry", "id": inquiry_id,
+                                                      "attributes": world["inquiries"][inquiry_id]}})
+        inquiry_id = path.split("/")[2] if path.startswith("/inquiries/") else ""
+        if inquiry_id not in world["inquiries"]:
+            return httpx.Response(404, json={"errors": [{"title": "Record not found"}]})
+        if method == "POST" and path.endswith("/resume"):
+            return httpx.Response(200, json={"data": {"id": inquiry_id}, "meta": {"session-token": "tok-resume"}})
+        return httpx.Response(200, json={"data": {"type": "inquiry", "id": inquiry_id,
+                                                  "attributes": world["inquiries"][inquiry_id]}})
+
+    monkeypatch.setattr(kyc.httpx, "request", request)
+    return world
+
+
+def test_the_provider_is_the_one_with_keys_and_kyc_provider_chooses_between_two(monkeypatch):
+    for name in ("SUMSUB_APP_TOKEN", "SUMSUB_SECRET_KEY", "PERSONA_API_KEY", "PERSONA_TEMPLATE_ID", "KYC_PROVIDER"):
+        monkeypatch.delenv(name, raising=False)
+    assert kyc.provider() == "" and not kyc.configured()
+    monkeypatch.setenv("PERSONA_API_KEY", "k")
+    assert kyc.provider() == ""  # the template is missing
+    monkeypatch.setenv("PERSONA_TEMPLATE_ID", "itmpl_x")
+    assert kyc.provider() == "persona"
+    monkeypatch.setenv("SUMSUB_APP_TOKEN", "t")
+    monkeypatch.setenv("SUMSUB_SECRET_KEY", "s")
+    assert kyc.provider() == "sumsub"
+    monkeypatch.setenv("KYC_PROVIDER", "persona")
+    assert kyc.provider() == "persona"
+    monkeypatch.setenv("KYC_PROVIDER", "onfido")
+    assert kyc.provider() == ""  # an unknown name never falls back to another provider
+
+
+def test_persona_statuses(monkeypatch):
+    monkeypatch.delenv("PERSONA_GREEN_STATUSES", raising=False)
+    answers = {s: kyc.persona_verdict({"status": s}) for s in
+               ("created", "pending", "completed", "needs_review", "approved", "declined", "failed", "expired")}
+    assert answers == {"created": "pending", "pending": "pending", "completed": "pending", "needs_review": "pending",
+                       "approved": "green", "declined": "red", "failed": "red", "expired": "over"}
+    monkeypatch.setenv("PERSONA_GREEN_STATUSES", "approved, completed, declined")
+    assert kyc.persona_verdict({"status": "completed"}) == "green" and kyc.persona_verdict({"status": "declined"}) == "red"
+
+
+def test_persona_webhook_signature(monkeypatch):
+    monkeypatch.setenv("PERSONA_WEBHOOK_SECRET", "wbhsec_test")
+    raw, now = b'{"data":{}}', 1_800_000_000
+    sign = lambda secret, t: hmac.new(secret, f"{t}.".encode() + raw, hashlib.sha256).hexdigest()  # noqa: E731
+    good = f"t={now},v1={sign(b'wbhsec_test', now)}"
+    assert kyc.persona_webhook_ok(raw, good, now=now)
+    assert kyc.persona_webhook_ok(raw, f"t={now},v1={sign(b'old-secret', now)} {good}", now=now)  # rotation
+    assert not kyc.persona_webhook_ok(raw + b" ", good, now=now)
+    assert not kyc.persona_webhook_ok(raw, f"t={now},v1={sign(b'other', now)}", now=now)
+    assert not kyc.persona_webhook_ok(raw, good, now=now + 301)  # replayed later
+    assert not kyc.persona_webhook_ok(raw, "", now=now) and not kyc.persona_webhook_ok(raw, "garbage", now=now)
+    monkeypatch.delenv("PERSONA_WEBHOOK_SECRET")
+    assert not kyc.persona_webhook_ok(raw, f"t={now},v1={sign(b'', now)}", now=now)
+
+
+@needs_db
+def test_persona_approved_inquiry_issues_the_credential_once(client, persona, ledger, household):
+    page = f"/api/verify/{household}"
+    assert client.get(page).json()["provider"] == "persona"
+    assert client.post(page + "/session").json() == {"inquiryId": "inq_1"}
+    inquiry = persona["inquiries"]["inq_1"]
+    assert inquiry["reference-id"].startswith("relief-")
+    inquiry["status"] = "pending"  # the person started; the same inquiry is resumed with a token
+    assert client.post(page + "/session").json() == {"inquiryId": "inq_1", "sessionToken": "tok-resume"}
+    assert client.post(page + "/check").json()["check"]["state"] == "pending"
+    inquiry["status"] = "completed"  # passed, but the workflow has not approved yet
+    assert client.post(page + "/check").json()["check"]["state"] == "pending" and ledger["issued"] == []
+    inquiry["status"] = "approved"
+    state = client.post(page + "/check").json()
+    assert state["verified"] and state["message"].startswith("Verified")
+    client.post(page + "/check")
+    assert ledger["issued"] == [household] and ledger["claimed"] == [household]
+    assert client.post(page + "/sandbox-verdict", json={"answer": "GREEN"}).status_code == 409  # Sumsub only
+
+
+@needs_db
+def test_persona_declined_issues_nothing_and_expired_is_not_a_fraud_event(client, persona, ledger, household):
+    page = f"/api/verify/{household}"
+    client.post(page + "/session")
+    persona["inquiries"]["inq_1"]["status"] = "expired"
+    state = client.post(page + "/check").json()
+    assert state["check"]["state"] == "rejected" and "expired" in state["check"]["detail"]
+    assert db.one("SELECT count(*) AS n FROM fraud_events WHERE household_id = %s", (household,))["n"] == 0
+    assert client.post(page + "/session").json() == {"inquiryId": "inq_2"}
+    persona["inquiries"]["inq_2"]["status"] = "declined"
+    assert client.post(page + "/check").json()["check"]["state"] == "rejected" and ledger["issued"] == []
+    assert db.one("SELECT count(*) AS n FROM fraud_events WHERE household_id = %s", (household,))["n"] == 1
+
+
+@needs_db
+def test_persona_inquiry_of_someone_else_decides_nothing(client, persona, ledger, household):
+    page = f"/api/verify/{household}"
+    client.post(page + "/session")
+    persona["inquiries"]["inq_1"].update({"status": "approved", "reference-id": "relief-someone-else"})
+    assert client.post(page + "/check").status_code == 502 and ledger["issued"] == []
+
+
+@needs_db
+def test_persona_webhook_triggers_a_read_and_cannot_forge_a_verdict(client, persona, ledger, household):
+    import time
+    client.post(f"/api/verify/{household}/session")
+    inquiry = persona["inquiries"]["inq_1"]
+    raw = json.dumps({"data": {"type": "event", "attributes": {"name": "inquiry.approved", "payload": {"data": {
+        "type": "inquiry", "id": "inq_1", "attributes": {"status": "approved",
+                                                         "reference-id": inquiry["reference-id"]}}}}}}).encode()
+    t = int(time.time())
+    signed = {"Persona-Signature": f"t={t},v1=" + hmac.new(b"wbhsec_test", f"{t}.".encode() + raw,
+                                                           hashlib.sha256).hexdigest()}
+    assert client.post("/webhooks/persona", content=raw, headers={"Persona-Signature": f"t={t},v1=00"}).status_code == 401
+    assert client.post("/webhooks/persona", content=raw, headers=signed).status_code == 200 and ledger["issued"] == []
+    inquiry["status"] = "approved"
+    assert client.post("/webhooks/persona", content=raw, headers=signed).status_code == 200
+    assert ledger["issued"] == [household] and ledger["claimed"] == [household]
+    assert client.post("/webhooks/sumsub", content=raw).status_code == 404
+
+
+@needs_db
+def test_persona_with_registry_matching(client, persona, ledger, household, monkeypatch):
+    monkeypatch.setenv("KYC_MATCH_REGISTRY", "1")
+    page = f"/api/verify/{household}"
+    client.post(page + "/session")
+    persona["inquiries"]["inq_1"].update({"status": "approved", "fields": {
+        "identification-number": {"type": "string", "value": "SOMEONE-ELSE"}}})
+    assert client.post(page + "/check").json()["check"]["state"] == "rejected" and ledger["issued"] == []
+    client.post(page + "/session")
+    persona["inquiries"]["inq_2"].update({"status": "approved", "fields": {
+        "identification-number": {"type": "string", "value": "DOC-12345"}}})
+    assert client.post(page + "/check").json()["verified"]
