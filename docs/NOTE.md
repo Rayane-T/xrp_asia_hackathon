@@ -732,9 +732,21 @@ also days or months after a disaster, having seen the damage in a ward.
   gifts, open and misaddressed gifts, a share that came back, the routes and their validation,
   the pages, the audit's check G with each violation (`tests/test_gifts.py`,
   `tests/test_gifts_db.py`).
-- **Not run on any ledger yet.** `tests/test_gifts_ledger.py` is written for it: gift, deposit,
-  escrows, claim, expiry and return, funds added by a donor. The machine where this was written
-  reaches neither Devnet nor a local node.
+- 10 December 2026, on Devnet, from the owner's machine, with `rules.yaml` (the windows of
+  `tests/rules_fast.yaml`, 20 to 40 s, are too short there: a Batch took about a minute to be
+  validated and its escrows arrived already expired). `tests/test_gifts_ledger.py`: a gift of 300
+  for one ward of a test disaster was paid, deposited in the vault and shared as 5 escrows
+  (299.98; 0.02 of rounding stayed in the pool); a second reading of the ledger shared nothing
+  twice; one household claimed 42.85; the keeper cancelled the four other escrows at expiry and
+  257.13 went back to the community layer's share of the vault, nothing loose on any account;
+  250 added to the NGO layer joined the vault. The test of the return was run by hand with the
+  keeper, since it waits 180 s and the window is 420 s.
+- The audit on that run: no finding of check G or E. It did report check D on every escrow of
+  the run, the community's and the three donors' alike: the expiry is stamped when the Batch is
+  built, Devnet validated it 49 to 69 s later, and the audit allows 30 s. This predates the
+  gifts and is open below. Check A was expected: the test cites a made-up attestation.
+- Not run on a ledger: an open gift shared at the next disaster, the page `/give` and the
+  button of the donor's page (their routes are tested without a ledger), the local node.
 
 ### To do on an existing set-up
 
@@ -745,6 +757,9 @@ its hash changed: attestations made before are under the earlier version of the 
 ### Still open
 
 - Decisions 143 and 144 are defaults awaiting the project owner's word.
+- On Devnet the audit's check D fires when a Batch takes more than 30 s to be validated
+  (`WINDOW_SLACK`): the window a household gets is then shorter than published by that delay.
+  Either the slack follows the network, or the expiry is stamped with a margin.
 - A gift is shared among households of the registry as it is on the day of the gift.
 - If the process stops while a gift is being shared, the gift stays marked as being shared; its
   money is safe in the pool and goes out as an open gift at the next disaster.
