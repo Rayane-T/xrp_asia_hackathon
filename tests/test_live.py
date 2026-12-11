@@ -1,4 +1,4 @@
-"""The live view's drawing: which colour a ward takes, and where it sits on the map."""
+"""The live view: which colour a ward takes, and the figures the animated scene is drawn from."""
 from pathlib import Path
 
 from jinja2 import Environment, FileSystemLoader, select_autoescape
@@ -17,22 +17,28 @@ def test_a_ward_is_paid_only_on_the_watchs_go_verdict():
     assert live.state("no flood") == "quiet" and live.state("") == "quiet"
 
 
-def test_every_covered_ward_is_drawn_inside_its_citys_panel_and_no_two_names_overlap():
-    panels = live.wards(RULES, {"JP-27-104": "Konohana"}, {"JP-27-104": {"state": "paid", "official": 6.0, "measured": 6}})
-    drawn = [w for p in panels for w in p["wards"]]
-    assert {w["zone"] for w in drawn} == set(live_zones())
-    for p in panels:
-        ys = [w["label_y"] for w in p["wards"]]
-        assert all(b - a >= live.LABEL_GAP for a, b in zip(ys, ys[1:]))
-        for w in p["wards"]:
-            assert p["x"] < w["x"] < w["label_x"] < p["x"] + p["width"] and 0 < w["label_y"] < live.HEIGHT
-    konohana = next(w for w in drawn if w["zone"] == "JP-27-104")
-    assert (konohana["name"], konohana["state"], konohana["official"], konohana["measured"]) == ("Konohana", "paid", "6", "6")
-    assert all(w["state"] == "quiet" and not w["read"] for w in drawn if w["zone"] != "JP-27-104")
+def test_the_scene_gives_every_covered_ward_its_place_and_state_and_how_far_the_play_has_got():
+    check = {"label": "2/3 The agency alone", "simulated": True, "at": 1796980000}
+    shown = {"JP-27-104": {"state": "partial", "official": 6.5, "measured": 0.0}}
+    out = live.scene(RULES, {"JP-27-104": "Konohana"}, shown, check, "earthquake", {"disaster": None})
+    assert (out["hazard"], out["step"], out["steps"], out["label"], out["simulated"]) == (
+        "earthquake", 2, 3, "The agency alone", True)
+    places = RULES["oracle"]["instruments"]["zones"]
+    assert {w["zone"] for w in out["wards"]} == {z for z, place in places.items() if place.get("at")}
+    konohana = next(w for w in out["wards"] if w["zone"] == "JP-27-104")
+    assert (konohana["name"], konohana["state"], konohana["figures"], konohana["city"]) == ("Konohana", "partial", "6.5 · 0", "osaka")
+    assert [konohana["lat"], konohana["lon"]] == list(places["JP-27-104"]["at"])
+    assert all(w["state"] == "quiet" and w["figures"] == "" for w in out["wards"] if w["zone"] != "JP-27-104")
+    assert out["ledger"] == {"disaster": "", "signers": 0, "attested": False, "created": 0, "released": 0, "amount": 0.0}
 
 
-def live_zones():
-    return [z for z, place in RULES["oracle"]["instruments"]["zones"].items() if place.get("at")]
+def test_the_scene_carries_what_the_ledger_holds_and_a_reading_without_steps_counts_as_one():
+    held = {"disaster": {"id": "EQ-SIM-1", "simulated": True}, "signers": 2, "attested": True, "created": 15,
+            "released": 1, "amount": 6750}
+    out = live.scene(RULES, {}, {}, None, "earthquake", held)
+    assert out["ledger"] == {"disaster": "EQ-SIM-1", "signers": 2, "attested": True, "created": 15, "released": 1,
+                             "amount": 6750.0}
+    assert (out["step"], out["steps"], out["at"], out["label"], out["simulated"]) == (1, 1, 0, "EQ-SIM-1", True)
 
 
 def test_the_coordinator_templates_compile_and_each_tab_keeps_only_its_sections():

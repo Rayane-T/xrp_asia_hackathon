@@ -7,28 +7,11 @@
   {% if check %}<p class="now"><b>{{ check.label or "Reading of the two sources" }}</b></p>
   {% elif latest %}<p class="now"><b>{{ latest.id }}</b> <span class="muted">started by hand: the wards show the attested score and tier</span></p>
   {% else %}<p class="now muted">No reading yet. Play a disaster with the buttons above.</p>{% endif %}
-  <svg class="map" viewBox="0 0 {{ width }} {{ height }}" role="img" aria-label="The wards covered, coloured by what the two sources say">
-    {% for p in panels %}
-    <rect class="city" x="{{ p.x + 4 }}" y="4" width="{{ p.width - 8 }}" height="{{ height - 8 }}" rx="8"/>
-    <text class="city-name" x="{{ p.x + 16 }}" y="26">{{ p.city }}</text>
-    {% for w in p.wards %}
-    <g class="ward {{ w.state }}">
-      <title>{{ w.name }} ({{ w.zone }}): {{ w.verdict or "not read" }}</title>
-      <line x1="{{ w.x }}" y1="{{ w.y }}" x2="{{ w.label_x - 6 }}" y2="{{ w.label_y }}"/>
-      {% if w.state == 'paid' %}<circle class="ring" cx="{{ w.x }}" cy="{{ w.y }}" r="18"/><circle class="ring late" cx="{{ w.x }}" cy="{{ w.y }}" r="18"/>{% endif %}
-      <circle class="dot" cx="{{ w.x }}" cy="{{ w.y }}" r="9"/>
-      <text class="name" x="{{ w.label_x }}" y="{{ w.label_y }}">{{ w.name }}</text>
-      <text class="figures" x="{{ w.label_x }}" y="{{ w.label_y + 15 }}">{% if w.read %}{{ w.official }} · {{ w.measured }}{% else %}not read{% endif %}</text>
-    </g>
-    {% endfor %}{% endfor %}
-  </svg>
-  <p class="legend">
-    <span class="key paid"></span>both signals: paid
-    <span class="key partial"></span>one signal only: not paid
-    <span class="key running"></span>already followed
-    <span class="key quiet"></span>nothing
-  </p>
-  {% if columns %}<p class="muted small">Under each ward: {{ columns[0] }} · {{ columns[1] }}. Hover a ward for the verdict.</p>{% endif %}
+  <table class="wards">
+    <tr><th>Ward</th><th class="num">{{ columns[0] if columns else "" }}</th><th class="num">{{ columns[1] if columns else "" }}</th><th>Verdict</th></tr>
+    {% for zone, z in shown.items()|sort %}<tr><td>{{ names[zone] or zone }}</td><td class="num">{{ z.official if z.official is not none else "none" }}</td><td class="num">{{ z.measured if z.measured is not none else "none" }}</td><td><span class="tag {{ 'accept' if z.state == 'paid' else 'inform' }}">{{ z.verdict }}</span></td></tr>
+    {% else %}<tr><td colspan="4" class="muted">No ward read yet.</td></tr>{% endfor %}
+  </table>
   {% if steps %}<ol class="steps">
     {% for s in steps %}<li class="{{ 'current' if loop.last else '' }}"><span class="muted">{{ s.when }}</span> {{ s.label or "reading" }} <span class="tag {{ 'accept' if 'attested by' in s.outcome or 'raised to a higher tier' in s.outcome else 'inform' }}">{{ s.outcome }}</span></li>{% endfor %}
   </ol>{% endif %}

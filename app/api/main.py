@@ -19,7 +19,7 @@ from urllib.parse import quote, urlsplit
 from typing import Any, Callable, Dict, List
 
 from fastapi import FastAPI, Form, HTTPException, Request
-from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
@@ -212,18 +212,27 @@ def coordinator_fragment(request: Request, tab: str = "all"):
         protocol_disaster=latest["disaster_id"] if latest else None, tab=tab))
 
 
-@app.get("/frag/live", response_class=HTMLResponse)
-def live_fragment(request: Request):
-    """The map of the latest reading, and what the ledger holds for the disaster it led to."""
+def _live() -> Dict[str, Any]:
     rules = rules_engine.load_rules(get_settings().rules_path)
 
     def signers(disaster_id: str) -> int:
         rows = cycle.timeline(disaster_id)
         return rows[0]["signers"] if rows else 0
 
+    return live.view(rules, watch.checks(), signers)
+
+
+@app.get("/frag/live", response_class=HTMLResponse)
+def live_fragment(request: Request):
+    """The steps of the latest reading, and what the ledger holds for the disaster it led to."""
     return templates.TemplateResponse(request, "_live.html", _ctx(
-        request, jobs={k: v for k, v in _jobs.items() if not k.startswith("needs:")},
-        **live.view(rules, watch.checks(), signers)))
+        request, jobs={k: v for k, v in _jobs.items() if not k.startswith("needs:")}, **_live()))
+
+
+@app.get("/live.json")
+def live_scene() -> JSONResponse:
+    """The same reading as plain figures, for the animated scene (app/web/static/app.js)."""
+    return JSONResponse(_live()["scene"])
 
 
 def _created(summary: Dict[str, Any]) -> str:

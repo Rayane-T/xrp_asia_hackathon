@@ -1042,3 +1042,18 @@ keeps the rest behind tabs.
 local Postgres 16; the live view was rendered there on rows written by hand after the played
 earthquake and flood, and the pages were requested through the application. Not run: the page
 against a ledger, so the escrows and transactions shown in that check were not real ones.
+
+## 20. The disaster as a moving scene (11 December 2026)
+
+| # | Decision | Why | Instead of |
+|---|---|---|---|
+| 184 | The Live tab opens on an animated scene of Osaka Bay drawn on a canvas by the dashboard's own script (`app/web/static/app.js`), from plain figures at `GET /live.json` (`live.scene`). The typhoon travels toward the wards with its gale and storm circles, the earthquake sends waves from an epicentre in the bay, the flood brings rain and water around the wards, the heatwave builds a dome over the city. Between two readings the scene keeps moving toward the next one. This replaces the server-drawn diagram of decision 181 | The pitch has to show the disaster unfolding and the ledger following it | A step-by-step diagram |
+| 185 | Under the map, in the same canvas, the ledger's five steps light up as they are recorded, the escrow count climbs, and one dot per escrow travels to its ward | Disaster and ledger are read in one glance, on one time bar | Two separate panels to compare |
+| 186 | The coast, the storm's track, its radii and the epicentre are a schematic drawn by hand, and the page says so. What is exact is each ward's position, its state and its two figures, which come from the reading | No map tiles or imagery can be loaded under the Content-Security-Policy, and the plays are simulated | Presenting a drawing as a measured track |
+
+### What was run
+
+`tests/test_live.py`, 4 tests. The scene was opened in a headless Chromium for the typhoon, the
+earthquake, the flood and the heatwave, on rows written by hand in a local Postgres: no script
+error, and the four drawings were looked at. Not run: the scene against a ledger, nor a play
+watched from its first reading to its last in the running application.

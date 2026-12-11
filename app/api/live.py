@@ -1,21 +1,19 @@
 """The live view of the coordinator: the wards of the latest reading drawn on a small map, and
 beside it what the ledger holds for the disaster that reading led to.
 
-The map is drawn by the server as SVG: the page's Content-Security-Policy allows no inline
-script and no third-party library. `wards` is pure, so the drawing can be tested without a
-database; `ledger` reads the cache of the ledger kept in Postgres.
+The scene is drawn in the browser by the dashboard's own script, from the JSON `scene` gives:
+the page's Content-Security-Policy allows no inline script and no third-party library.
+`scene` is pure; `ledger` reads the cache of the ledger kept in Postgres.
 """
 from __future__ import annotations
 
+import re
 import time
 from typing import Any, Dict, List, Mapping, Optional, Sequence
 
 from app import db
 
-WIDTH, HEIGHT = 560, 300
-TOP, BOTTOM = 46, 22          # room for the city's name above the wards, and below them
-DOT_SPAN = 90                 # width given to the wards themselves; their names sit in a column beside
-LABEL_GAP = 40                # least distance between two names in the column
+STEP = re.compile(r"^(\d+)/(\d+) ")   # a played reading is labelled "2/4 ..."
 STATES = {"paid": "both signals: paid", "partial": "one signal only: not paid",
           "running": "already followed by a disaster", "quiet": "nothing"}
 FEED = 7
@@ -42,53 +40,29 @@ def state(verdict: str) -> str:
     return "quiet"
 
 
-def wards(rules: Mapping[str, Any], names: Mapping[str, str],
-          shown: Mapping[str, Mapping[str, Any]]) -> List[Dict[str, Any]]:
-    """Pure. One panel per city, each with its wards placed by latitude and longitude.
-
-    shown: per zone, {"state", "official", "measured", "verdict"}; a zone left out is drawn quiet.
-    """
+def scene(rules: Mapping[str, Any], names: Mapping[str, str], shown: Mapping[str, Mapping[str, Any]],
+          check: Optional[Mapping[str, Any]], hazard: str, held: Mapping[str, Any]) -> Dict[str, Any]:
+    """Pure. What the animated scene needs, as plain JSON: where each ward is and what the two
+    sources say of it, how far the play has got, and what the ledger holds. The browser draws it
+    and moves it between two readings (app/web/static/app.js)."""
     places = rules["oracle"]["instruments"]["zones"]
-    cities: Dict[str, List[str]] = {}
-    for zone, place in sorted(places.items()):
-        if place.get("at"):
-            cities.setdefault(place["city"], []).append(zone)
-    order = sorted(cities, key=lambda c: (-len(cities[c]), c))
-    weights = {c: 2 + min(len(cities[c]), 4) for c in order}
-    total = sum(weights.values()) or 1
-    panels, left = [], 0.0
-    for city in order:
-        width = WIDTH * weights[city] / total
-        zones = cities[city]
-        lats = [places[z]["at"][0] for z in zones]
-        lons = [places[z]["at"][1] for z in zones]
-        lat_span, lon_span = (max(lats) - min(lats)) or 1.0, (max(lons) - min(lons)) or 1.0
-        many = len(zones) > 1
-        dots = []
-        for zone in zones:
-            lat, lon = places[zone]["at"]
-            x = left + 34 + ((lon - min(lons)) / lon_span * DOT_SPAN if many else 0)
-            y = TOP + ((max(lats) - lat) / lat_span * (HEIGHT - TOP - BOTTOM - 30) + 15 if many
-                       else (HEIGHT - TOP - BOTTOM) / 2)
-            seen = shown.get(zone, {})
-            dots.append({"zone": zone, "name": names.get(zone, zone), "x": round(x, 1), "y": round(y, 1),
-                         "state": seen.get("state", "quiet"), "verdict": seen.get("verdict", ""),
-                         "official": _figure(seen.get("official")), "measured": _figure(seen.get("measured")),
-                         "read": "official" in seen or "measured" in seen, "tier": seen.get("tier")})
-        # The names go in one column, top to bottom in the order of the wards, never closer than LABEL_GAP.
-        dots.sort(key=lambda d: d["y"])
-        at = TOP + 6.0
-        for d in dots:
-            at = max(at, d["y"])
-            d["label_y"] = round(at, 1)
-            at += LABEL_GAP
-        over = (dots[-1]["label_y"] + 16) - (HEIGHT - 4) if dots else 0
-        for d in dots:
-            d["label_y"] = round(d["label_y"] - max(over, 0), 1)
-            d["label_x"] = round(left + 34 + (DOT_SPAN if many else 0) + 30, 1)
-        panels.append({"city": city.title(), "x": round(left, 1), "width": round(width, 1), "wards": dots})
-        left += width
-    return panels
+    step = STEP.match((check or {}).get("label", ""))
+    number, total = (int(step.group(1)), int(step.group(2))) if step else (1, 1)
+    disaster = held.get("disaster") or {}
+    return {
+        "hazard": hazard, "simulated": bool((check or {}).get("simulated", disaster.get("simulated", False))),
+        "label": STEP.sub("", (check or {}).get("label", "")) or (disaster.get("id", "") if not check else ""),
+        "step": min(number, total), "steps": max(total, 1), "at": (check or {}).get("at", 0),
+        "wards": [{"zone": zone, "name": names.get(zone, zone), "city": place["city"],
+                   "lat": place["at"][0], "lon": place["at"][1],
+                   "state": shown.get(zone, {}).get("state", "quiet"),
+                   "figures": (f"{_figure(shown[zone].get('official'))} · {_figure(shown[zone].get('measured'))}"
+                               if zone in shown else "")}
+                  for zone, place in sorted(places.items()) if place.get("at")],
+        "ledger": {"disaster": disaster.get("id", ""), "signers": int(held.get("signers", 0)),
+                   "attested": bool(held.get("attested")), "created": int(held.get("created", 0)),
+                   "released": int(held.get("released", 0)), "amount": float(held.get("amount", 0))},
+    }
 
 
 def from_check(check: Mapping[str, Any]) -> Dict[str, Dict[str, Any]]:
@@ -152,8 +126,8 @@ def view(rules: Mapping[str, Any], checks: Sequence[Mapping[str, Any]],
         steps.insert(0, dict(c, when=time.strftime("%H:%M:%S", time.localtime(c["at"]))))
         if c.get("label", "").startswith("1/") or len(steps) == 8:
             break
-    return {"panels": wards(rules, names, shown), "hazard": hazard, "columns": columns, "check": check,
-            "steps": steps, "width": WIDTH, "height": HEIGHT, "legend": STATES,
+    held = ledger(on_ledger, signers_of(on_ledger["id"]) if on_ledger else 0)
+    return {"hazard": hazard, "columns": columns, "check": check, "steps": steps,
             "paid": sorted(names.get(z, z) for z, s in shown.items() if s["state"] == "paid"),
-            "ledger": ledger(on_ledger, signers_of(on_ledger["id"]) if on_ledger else 0),
-            "latest": disaster}
+            "ledger": held, "latest": disaster, "shown": shown, "names": names,
+            "scene": scene(rules, names, shown, check, hazard, held)}
