@@ -3,15 +3,25 @@
 \usepackage{xcolor}
 \usetikzlibrary{arrows.meta,positioning,fit,backgrounds,shapes.geometric,shapes.misc}
 
+% Two palettes: light by default, dark when \darkmode is defined (see pipeline-dark.tex).
+% The canvas is transparent; pagebg only backs the arrow labels and matches GitHub's page.
+\ifdefined\darkmode
+\definecolor{srcfill}{HTML}{0C2D48}\definecolor{srcline}{HTML}{38BDF8}\definecolor{srctext}{HTML}{E0F2FE}
+\definecolor{agfill}{HTML}{2E1F5E}\definecolor{agline}{HTML}{A78BFA}\definecolor{agtext}{HTML}{EDE9FE}
+\definecolor{offfill}{HTML}{3F2A06}\definecolor{offline}{HTML}{F59E0B}\definecolor{offtext}{HTML}{FEF3C7}
+\definecolor{ledfill}{HTML}{0F3D24}\definecolor{ledline}{HTML}{4ADE80}\definecolor{ledtext}{HTML}{DCFCE7}
+\definecolor{moneyfill}{HTML}{15803D}\definecolor{moneyline}{HTML}{86EFAC}
+\definecolor{srcbg}{HTML}{0B1D2E}\definecolor{ledbg}{HTML}{0B2416}
+\definecolor{ink}{HTML}{CBD5E1}\definecolor{pagebg}{HTML}{0D1117}
+\else
 \definecolor{srcfill}{HTML}{E0F2FE}\definecolor{srcline}{HTML}{0284C7}\definecolor{srctext}{HTML}{0C4A6E}
 \definecolor{agfill}{HTML}{EDE9FE}\definecolor{agline}{HTML}{7C3AED}\definecolor{agtext}{HTML}{3B0764}
 \definecolor{offfill}{HTML}{FEF3C7}\definecolor{offline}{HTML}{D97706}\definecolor{offtext}{HTML}{78350F}
 \definecolor{ledfill}{HTML}{DCFCE7}\definecolor{ledline}{HTML}{16A34A}\definecolor{ledtext}{HTML}{14532D}
+\definecolor{moneyfill}{HTML}{16A34A}\definecolor{moneyline}{HTML}{14532D}
 \definecolor{srcbg}{HTML}{F0F9FF}\definecolor{ledbg}{HTML}{F0FDF4}
-\definecolor{ink}{HTML}{334155}
-
-\pgfdeclarelayer{canvas}\pgfdeclarelayer{background}
-\pgfsetlayers{canvas,background,main}
+\definecolor{ink}{HTML}{334155}\definecolor{pagebg}{HTML}{FFFFFF}
+\fi
 
 \begin{document}
 \sffamily\hyphenpenalty=10000 \exhyphenpenalty=10000 \tolerance=10000
@@ -23,11 +33,11 @@
   agent/.style={box,fill=agfill,draw=agline,text=agtext},
   offchain/.style={box,fill=offfill,draw=offline,text=offtext},
   ledger/.style={box,fill=ledfill,draw=ledline,text=ledtext},
-  money/.style={box,fill=ledline,draw=ledtext,text=white,line width=0.9pt},
+  money/.style={box,fill=moneyfill,draw=moneyline,text=white,line width=0.9pt},
   flow/.style={->,line width=0.7pt,draw=ink,rounded corners=4pt},
   main/.style={flow,line width=1.6pt},
   side/.style={flow,dashed},
-  lbl/.style={font=\scriptsize,text=ink,fill=white,inner sep=2pt,rounded corners=1pt},
+  lbl/.style={font=\scriptsize,text=ink,fill=pagebg,inner sep=2pt,rounded corners=1pt},
   title/.style={font=\small\bfseries},
 ]
 
@@ -81,8 +91,5 @@
 \draw[flow] (ID) -- (C);
 \draw[flow] (C) -- node[lbl] {releases the secret} (E);
 \draw[main] ([xshift=15mm]E.south) -- ++(0,-0.75) -| node[lbl,pos=0.25] {claimed: paid} (H.north);
-\begin{pgfonlayer}{canvas}
-  \fill[white] ([shift={(-8pt,-8pt)}]current bounding box.south west) rectangle ([shift={(8pt,8pt)}]current bounding box.north east);
-\end{pgfonlayer}
 \end{tikzpicture}
 \end{document}

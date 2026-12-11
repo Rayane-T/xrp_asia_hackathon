@@ -24,7 +24,11 @@ anyone can audit every escrow from a public node with no database and no key.
 ## How it works
 
 <p align="center">
-  <img src="docs/diagram/pipeline.png" alt="The Iris pipeline: evidence off the ledger, the watch, the oracle committee, the disbursement engine, and the attestation, vault, escrows, credential and household wallet on the XRP Ledger" width="820">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/diagram/pipeline-dark.png">
+    <source media="(prefers-color-scheme: light)" srcset="docs/diagram/pipeline.png">
+    <img src="docs/diagram/pipeline.png" alt="The Iris pipeline: evidence off the ledger, the watch, the oracle committee, the disbursement engine, and the attestation, vault, escrows, credential and household wallet on the XRP Ledger" width="820">
+  </picture>
 </p>
 
 Blue is evidence, purple the agents that read it, amber what runs off the ledger, and green
