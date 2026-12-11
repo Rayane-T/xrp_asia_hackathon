@@ -36,8 +36,13 @@ An agent signs only where its own source reaches the trigger (app/oracle/agents.
 agents together are an AND: a bulletin without wind pays nothing, and wind without a bulletin
 pays nothing. A heatwave has no bulletin: its two roles are the two wellbian products.
 
-A flood has no bulletin either, and is read as the rain of one day, in mm:
+A flood has no bulletin of a position either. It is read as the rain of one day, in mm, behind
+the agency's warning:
 
+    gate      where the country declares a warning source (oracle.warnings, Japan), the agency's
+              heavy rain warning for the municipality (app/oracle/official.py). With no warning in
+              force the first agent reads 0 whatever the rain, which stops the payout; an agency
+              that does not answer is an abstention. An advisory is not a warning.
     primary   the rain the consensus added up over one station-local day, the wetter of two: the
               day in progress (todayAccumulated.precip of /api/v1/sub/live) and the day before
               (precipSum of /api/v1/sub/history). Only a subscription token is served them: the
@@ -269,6 +274,32 @@ def _wetter_day(client: httpx.Client, headers: Mapping[str, str], city: str, con
     return (before, rain) if rain is not None and rain > so_far else (today, so_far)
 
 
+def _rain_gate(measured: Mapping[str, Any], rules: Mapping[str, Any], official_client: Optional[httpx.Client],
+               note: Any) -> Dict[str, Tuple[Optional[str], str]]:
+    """zone -> (level of the agency's heavy rain warning, what it was read from), for the zones
+    whose country declares a warning source (oracle.warnings). The level is None when it could
+    not be read. A zone whose country declares none is left out: its flood is read from the
+    rain alone, as before."""
+    declared = official.warning_config(rules)
+    wanted = {zone: declared[official.country_of(zone)]["areas"].get(zone, "")
+              for zone in measured if official.country_of(zone) in declared}
+    if not wanted:
+        return {}
+    try:
+        levels = official.rain_warnings([area for area in wanted.values() if area], official_client)
+    except official.OfficialNotReady as exc:
+        note(f"heavy rain warnings: {exc}")
+        return {zone: (None, "") for zone in wanted}
+    out: Dict[str, Tuple[Optional[str], str]] = {}
+    for zone, area in wanted.items():
+        if area in levels:
+            out[zone] = levels[area]
+        else:
+            note(f"{zone}: the agency's warnings do not name its municipality ({area or 'no code in the rules'}): not read")
+            out[zone] = (None, "")
+    return out
+
+
 def evidence(hazard: str, zones: Iterable[str], rules: Mapping[str, Any],
              client: Optional[httpx.Client] = None, official_client: Optional[httpx.Client] = None,
              now: Optional[float] = None, official_feed: Optional[official.Feed] = None) -> Dict[str, Any]:
@@ -376,16 +407,27 @@ def evidence(hazard: str, zones: Iterable[str], rules: Mapping[str, Any],
             basis["primary"]["product"] = "consensus, rain added up over one day: the wetter of the day in progress and the day before"
             basis["confirm"]["product"] = "station record: the day's rain, if enough of its reports saw precipitation"
             basis["confirm"]["reports"] = {}
+        gate = _rain_gate(measured, rules, official_client, note) if measure == "rain" else {}
+        if gate:
+            basis["primary"]["product"] += ", read only where the agency's heavy rain warning is in force"
+            basis["primary"]["warnings"] = {}
         for zone, here in measured.items():
-            if "consensus" in here:
+            unread = zone in gate and gate[zone][0] is None   # the agency could not be read: the first agent abstains
+            if "consensus" in here and not unread:
                 readings["primary"][zone] = fusion.measure_subscore(hazard, here["consensus"], rules)
                 basis["primary"]["values"][zone], basis["primary"]["runs"][zone] = here["consensus"], here["run"]
+                if zone in gate:
+                    level, said = gate[zone]
+                    basis["primary"]["warnings"][zone] = said
+                    detail[zone]["warning"] = said
+                    if level not in official.PAYING_LEVELS:   # rain without a warning: a reading of 0, not a silence
+                        readings["primary"][zone] = 0.0
             if "station" in here:
                 readings["confirm"][zone] = fusion.measure_subscore(hazard, here["station"], rules)
                 basis["confirm"]["values"][zone], basis["confirm"]["records"][zone] = here["station"], here["record"]
                 if measure == "rain":
                     basis["confirm"]["reports"][zone] = here["reports"]
-            detail[zone] = {k: here[k] for k in ("consensus", "station", "reports") if k in here}
+            detail[zone].update({k: here[k] for k in ("consensus", "station", "reports") if k in here})
     else:
         basis = {
             "primary": {"provider": "official bulletin", "product": "typhoon analysis", "measure": measure,

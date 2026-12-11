@@ -70,6 +70,11 @@ oracle:
   watch:                        # the automatic watch, see app/oracle/watch.py. It runs when WATCH_EVERY_SECONDS is set
     hazard: typhoon
     min_seconds: 60             # never faster than this: wellbian's free tier allows 120 calls an hour
+  warnings:                     # flood: the agency's heavy rain warning for the municipality, see app/oracle/official.py.
+    JP:                         # The rain measured pays only where a warning is in force. Osaka is one area for the
+      source: jma               # agency, whatever the ward; Tokyo's wards each have their own
+      areas: {JP-27-104: "2710000", JP-27-107: "2710000", JP-27-108: "2710000", JP-27-113: "2710000",
+              JP-27-125: "2710000", JP-13-108: "1310800"}
   seismic:                      # the earthquake's two agencies, see app/oracle/seismic.py
     max_age_minutes: 1440       # an earthquake older than a day is not read: its relief is no longer a first payment
     official: {JP: jma}         # who observes the intensity per municipality. A zone is matched by its code:

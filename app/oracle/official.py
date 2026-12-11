@@ -249,6 +249,86 @@ def jma(client: Optional[httpx.Client] = None) -> List[Bulletin]:
 ADAPTERS: Dict[str, Callable[[Optional[httpx.Client]], List[Bulletin]]] = {"jma": jma}
 
 
+# ------------------------------------------------------------------ Japan: heavy rain warnings
+# A flood is paid on the rain measured (app/oracle/sources.py), and only where the agency has a
+# heavy rain warning in force for the municipality. The agency publishes its warnings per
+# prefecture, https://www.jma.go.jp/bosai/warning/data/r8/{prefecture}.json , with no key. The
+# file is a list of reports, one per kind of product (`dataTypeCode`), each with
+# `warning.class20Items`: [{areaCode, kinds: [{code, status}]}]. Read on 11 December 2026 for
+# Osaka (270000) and Tokyo (130000), in the format the agency has served since it reorganised
+# its warnings in May 2026 (the older /data/warning/ files stopped on 28 May 2026 and are not
+# read). Seen that day: heavy rain advisory (10) and heavy rain warning (03), both lifted, in
+# the product VPWW55. The special warning (33) is the code of the agency's long-standing table
+# and was not seen. The "danger warning" between the two was not seen either and its code is
+# not known: a code this module does not know is reported and pays nothing.
+RAIN_ADVISORY, RAIN_WARNING, RAIN_SPECIAL = "10", "03", "33"
+RAIN_PRODUCT = "VPWW55"     # the product that carries the heavy rain codes
+LIFTED = "解除"
+RAIN_LEVELS = ("none", "advisory", "warning", "special warning")
+PAYING_LEVELS = ("warning", "special warning")
+
+
+def warning_config(rules: Mapping[str, Any]) -> Dict[str, Dict[str, Any]]:
+    """country -> {'source', 'areas': zone -> the agency's code for the municipality}."""
+    declared = rules.get("oracle", {}).get("warnings", {}) or {}
+    return {str(country): {"source": "jma", "areas": {str(z): str(a) for z, a in (cfg.get("areas") or {}).items()}}
+            for country, cfg in declared.items() if str(cfg.get("source")) == "jma"}
+
+
+def _rain_level(reports: Any, area: str) -> Tuple[Optional[str], str]:
+    """(level, what it was read from) for one municipality of a prefecture's file. The level is
+    None when the file does not name the municipality: nothing is known about it."""
+    if not isinstance(reports, list):
+        raise OfficialNotReady("the agency's warnings are not a list of reports")
+    named, level, said, unknown = False, 0, "", []
+    for report in reports:
+        items = (report.get("warning") or {}).get("class20Items") if isinstance(report, dict) else None
+        for item in items or []:
+            if not isinstance(item, dict) or item.get("areaCode") != area:
+                continue
+            named = True
+            for kind in item.get("kinds") or []:
+                code = kind.get("code") if isinstance(kind, dict) else None
+                if not isinstance(code, str) or kind.get("status") == LIFTED:
+                    continue
+                here = {RAIN_ADVISORY: 1, RAIN_WARNING: 2, RAIN_SPECIAL: 3}.get(code)
+                if here is None:
+                    if report.get("dataTypeCode") == RAIN_PRODUCT:
+                        unknown.append(code)
+                    continue
+                if here > level:
+                    level, said = here, f"{report.get('dataTypeCode', '')} of {report.get('reportDatetime', '')}".strip()
+    if not named:
+        return None, ""
+    text = f"heavy rain: {RAIN_LEVELS[level]}" + (f" ({said})" if said else "")
+    if unknown:
+        text += f"; code {', '.join(sorted(set(unknown)))} of the heavy rain product is not known and was not read"
+    return RAIN_LEVELS[level], text
+
+
+def rain_warnings(areas: Iterable[str], client: Optional[httpx.Client] = None) -> Dict[str, Tuple[str, str]]:
+    """municipality code -> (level, what it was read from), for the municipalities the agency
+    names. One file per prefecture: the first two digits of the code, then 0000."""
+    own = client is None
+    client = client or httpx.Client(base_url=JMA_URL, timeout=TIMEOUT)
+    out: Dict[str, Tuple[str, str]] = {}
+    files: Dict[str, Any] = {}
+    try:
+        for area in sorted(set(areas)):
+            prefecture = area[:2] + "0000"
+            if not (len(area) == 7 and area.isdigit()):
+                continue
+            if prefecture not in files:
+                files[prefecture] = _get(client, f"/bosai/warning/data/r8/{prefecture}.json")
+            level, said = _rain_level(files[prefecture], area)
+            if level is not None:
+                out[area] = (level, said)
+        return out
+    finally:
+        if own:
+            client.close()
+
+
 # ------------------------------------------------------------------ what the oracle reads
 def config(rules: Mapping[str, Any]) -> Dict[str, Dict[str, Any]]:
     """country -> {'source', 'max_age_minutes'} for the countries that have an official source."""

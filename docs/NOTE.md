@@ -975,3 +975,23 @@ stronger class reaches the tiers; an earthquake only the agency reports is stopp
 Not run: a live reading from the application (the two hosts could not be reached from where
 the code was written), an attestation of an earthquake on the ledger, and an earthquake that
 does reach the trigger, since none has since the feed was first read.
+
+## 16. The flood waits for the agency's warning (11 December 2026)
+
+| # | Decision | Why | Instead of |
+|---|---|---|---|
+| 171 | In a country that declares a warning source (`oracle.warnings`, Japan), the rain measured pays a flood only where the agency has a heavy rain warning or special warning in force for the municipality (`official.rain_warnings`, `sources._rain_gate`). With no warning, or an advisory, the first agent reads 0 whatever the rain; an agency that does not answer is an abstention | Until now the flood was paid on one provider's rain alone, mostly from weather models. The warning is the agency's own judgement that the rain is dangerous there | A score for the warning level averaged with the rain: a class and a quantity that differ by more than the outlier tolerance would cancel each other |
+| 172 | The warning is read from the format the agency has served since May 2026 (`/bosai/warning/data/r8/{prefecture}.json`). The older files stopped on 28 May 2026 and are not read. Only the codes seen or long published are read: heavy rain advisory 10, warning 03, special warning 33. Any other code of the heavy rain product is reported and pays nothing | The "danger warning" introduced in 2026 was not in force anywhere when the feed was read, so its code is not known | Guessing that any unknown code is a warning |
+| 173 | Osaka is one warning area for the agency (2710000), whatever the ward; Tokyo's wards each have their own (Koto is 1310800). The match is declared per zone in `oracle.warnings.JP.areas` | The agency's areas are not the registry's zones | Deriving the code from the zone |
+
+### What was run
+
+The files of Osaka and Tokyo were read in a browser on 11 December 2026 and are the shape of the
+test fixtures (`tests/test_sources.py`, 6 tests on the gate). That day no heavy rain warning
+was in force anywhere in Japan: the advisory (10) and the warning (03) were seen only as lifted.
+
+Not run: a reading with a warning really in force, the special warning, and the danger warning
+(which pays nothing until its code is added). The heatwave has no official source yet: Japan's
+heat stroke alert is published from late April to October only and could not be read in
+December, and the Korean agency's heat wave warning (through KWeather) needs Korean zones in
+the registry.

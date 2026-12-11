@@ -5,7 +5,7 @@ import pytest
 
 from datetime import datetime, timezone
 
-from app.oracle import intake, official, sources
+from app.oracle import fusion, intake, official, sources
 from app.rules import engine as rules_engine
 import os
 
@@ -16,8 +16,30 @@ BAY = ["JP-27-104", "JP-27-107", "JP-27-108", "JP-27-113", "JP-27-125"]
 NOW = datetime(2026, 12, 10, 1, 11, 2, tzinfo=timezone.utc).timestamp()   # ten minutes after the consensus below
 
 
+def warnings_file(prefecture, kinds):
+    """A prefecture's warnings as the JMA served them on 11 December 2026 (Osaka, cut down to three
+    municipalities, and Koto in Tokyo), with the heavy rain product's kinds replaced by `kinds`."""
+    areas = {"270000": ["2710000", "2714000", "2720200"], "130000": ["1310800"]}[prefecture]
+    nothing = [{"status": "発表警報・注意報はなし"}]
+    return [
+        {"controlDatetime": "2026-11-15T04:29:48Z", "reportDatetime": "2026-11-15T13:29:00+09:00", "infoType": "発表",
+         "publishingOffice": "大阪管区気象台", "headlineText": "注意報を解除します。", "dataTypeCode": "VPWW55",
+         "warning": {"class10Items": [{"areaCode": prefecture, "kinds": kinds}],
+                     "class20Items": [{"areaCode": area, "kinds": kinds} for area in areas]}},
+        {"controlDatetime": "2026-12-06T02:49:10Z", "reportDatetime": "2026-12-06T11:49:00+09:00", "infoType": "発表",
+         "publishingOffice": "大阪管区気象台", "headlineText": "注意報を解除します。", "dataTypeCode": "VPWW58",
+         "warning": {"class10Items": [{"areaCode": prefecture, "kinds": [{"code": "15", "status": "解除"}]}],
+                     "class20Items": [{"areaCode": area, "kinds": nothing} for area in areas]}}]
+
+
+RAIN_KINDS = {"warning": [{"code": "03", "status": "継続"}], "special": [{"code": "33", "status": "発表"}],
+              "advisory": [{"code": "10", "status": "発表"}], "lifted": [{"code": "10", "status": "解除"}],   # lifted: as served
+              "lifted warning": [{"code": "03", "status": "解除"}], "none": [{"status": "発表警報・注意報はなし"}],
+              "unknown": [{"code": "47", "status": "発表"}]}
+
+
 def agency(lat=34.2, lon=135.2, minutes_old=20, max_wind=45, storm_km=150, gale_km=400, active=True, status=200,
-           calls=None):
+           calls=None, rain="warning"):
     """Answers in the shape app/oracle/official.py expects of the JMA. That shape is assumed:
     no cyclone was active on 10 December 2026, so no real specifications file could be read."""
     issued = datetime.fromtimestamp(NOW - minutes_old * 60, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -27,6 +49,8 @@ def agency(lat=34.2, lon=135.2, minutes_old=20, max_wind=45, storm_km=150, gale_
             calls.append(request.url.path)
         if status != 200:
             return httpx.Response(status, text="no")
+        if request.url.path in ("/bosai/warning/data/r8/270000.json", "/bosai/warning/data/r8/130000.json"):
+            return httpx.Response(200, json=warnings_file(request.url.path[-11:-5], RAIN_KINDS[rain]))
         if request.url.path == "/bosai/typhoon/data/targetTc.json":
             return httpx.Response(200, json=[{"tropicalCyclone": "TC2621"}] if active else [])
         if request.url.path == "/bosai/typhoon/data/TC2621/specifications.json":
@@ -124,7 +148,8 @@ def test_a_flood_is_read_as_the_rain_of_the_day_confirmed_by_the_station(monkeyp
     assert basis["primary"]["measure"] == "rain" and basis["primary"]["values"] == {z: 325.0 for z in BAY}
     assert basis["confirm"]["reports"] == {z: 21 for z in BAY}
     assert basis["confirm"]["records"][BAY[0]] == "RJBB 2026-12-10 08850459a5a5aa84"
-    assert out["detail"][BAY[0]] == {"consensus": 325.0, "station": 325.0, "reports": 21} and out["notes"] == []
+    assert out["detail"][BAY[0]] == {"consensus": 325.0, "station": 325.0, "reports": 21,
+                                     "warning": "heavy rain: warning (VPWW55 of 2026-11-15T13:29:00+09:00)"} and out["notes"] == []
     # one consensus and one station record for the five wards, the record of the day the consensus added up
     assert [path for path, _, _ in calls] == ["/api/v1/sub/live", "/api/v1/sub/history", "/api/v1/station/RJBB/2026-12-10"]
     assert calls[1][1] == {"city": "osaka", "from": "2026-12-09", "to": "2026-12-09", "tz": "station"}
@@ -359,3 +384,62 @@ def test_a_past_typhoon_is_read_from_the_agency_track_as_it_was_known_at_the_tim
     assert official.local_wind(landfall, *at, "mean") > 30 > official.local_wind(landfall, *at, "narrow") >= 25
     far = (34.3, 136.2)                                                  # about 129 km east: inside the mean radius only
     assert official.local_wind(landfall, *far, "mean") >= 25 > official.local_wind(landfall, *far, "narrow")
+
+
+# ---------------------------------------------------------------- the flood's gate: the agency's heavy rain warning
+WET = dict(rain_today=325, rain_reports=21, rain_verdict="verified")
+
+
+def flood(zones, rain, **agency_args):
+    return read("flood", zones, provider(**WET), agency(active=False, rain=rain, **agency_args))
+
+
+def test_the_rain_pays_only_where_the_agency_has_a_heavy_rain_warning_in_force(monkeypatch):
+    monkeypatch.setenv("WELLBIAN_API_KEY", "wdm_sub_test")
+    for rain in ("warning", "special"):
+        out = flood([ZONE], rain)
+        assert out["readings"]["primary"][ZONE] == out["readings"]["confirm"][ZONE] >= fusion.TRIGGER
+        assert rain in out["basis"]["primary"]["warnings"][ZONE] and "VPWW55 of 2026-11-15T13:29:00+09:00" in out["detail"][ZONE]["warning"]
+    for rain in ("advisory", "lifted", "lifted warning", "none"):
+        out = flood([ZONE], rain)
+        assert out["readings"]["primary"] == {ZONE: 0} and out["readings"]["confirm"][ZONE] >= fusion.TRIGGER, rain
+        assert out["basis"]["primary"]["values"] == {ZONE: 325}   # the rain is still on the record
+        assert fusion.zone_scores(out["readings"], RULES["hazards"]["flood"]["weights"]) == {}, rain
+
+
+def test_the_wards_of_osaka_share_one_warning_and_one_call(monkeypatch):
+    monkeypatch.setenv("WELLBIAN_API_KEY", "wdm_sub_test")
+    calls = []
+    out = flood(BAY + [ZONE], "warning", calls=calls)
+    assert sorted(calls) == ["/bosai/warning/data/r8/130000.json", "/bosai/warning/data/r8/270000.json"]
+    assert set(out["basis"]["primary"]["warnings"]) == set(BAY + [ZONE])
+    assert "heavy rain warning is in force" in out["basis"]["primary"]["product"]
+
+
+def test_a_warning_code_that_is_not_known_pays_nothing_and_says_so(monkeypatch):
+    monkeypatch.setenv("WELLBIAN_API_KEY", "wdm_sub_test")
+    out = flood([ZONE], "unknown")
+    assert out["readings"]["primary"] == {ZONE: 0}
+    assert "code 47 of the heavy rain product is not known" in out["basis"]["primary"]["warnings"][ZONE]
+
+
+def test_an_agency_that_does_not_answer_is_an_abstention_for_the_flood(monkeypatch):
+    monkeypatch.setenv("WELLBIAN_API_KEY", "wdm_sub_test")
+    out = flood([ZONE], "warning", status=503)
+    assert "primary" not in out["readings"] and out["readings"]["confirm"][ZONE] >= fusion.TRIGGER
+    assert any("heavy rain warnings" in text for text in out["notes"])
+
+
+def test_a_zone_with_no_warning_source_is_read_from_the_rain_alone(monkeypatch):
+    monkeypatch.setenv("WELLBIAN_API_KEY", "wdm_sub_test")
+    rules = {**RULES, "oracle": {k: v for k, v in RULES["oracle"].items() if k != "warnings"}}
+    out = sources.evidence("flood", [ZONE], rules, provider(**WET), agency(active=False, status=503), NOW)
+    assert out["readings"]["primary"][ZONE] >= fusion.TRIGGER and "warnings" not in out["basis"]["primary"]
+
+
+def test_the_warnings_are_read_per_municipality():
+    levels = official.rain_warnings(["2710000", "1310800", "2799900", "bad"], agency(active=False, rain="lifted"))
+    assert levels == {"2710000": ("none", "heavy rain: none"), "1310800": ("none", "heavy rain: none")}
+    with pytest.raises(official.OfficialNotReady):
+        official.rain_warnings(["2710000"], httpx.Client(base_url="https://jma.test", transport=httpx.MockTransport(
+            lambda request: httpx.Response(200, json={"not": "a list"}))))
