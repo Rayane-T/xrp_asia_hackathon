@@ -158,7 +158,7 @@ export default function App() {
   return (
     <main className="phone">
       <header>
-        <strong>Typhoon relief</strong>
+        <strong>Iris</strong>
         <span className="muted">
           Household #{state.household.id} · {state.household.zone} · {state.network}
         </span>
