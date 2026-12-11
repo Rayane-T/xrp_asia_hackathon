@@ -5,6 +5,8 @@ household in the affected wards has its aid locked for it on the ledger within m
 aid can only end in two ways: paid to the verified household, or returned to the donor that
 funded it.
 
+**[▶ Watch the demo video](https://youtu.be/2PmkW1yaTso)**
+
 Built for the XRP Asia hackathon (BCK26), played with 43 synthetic households in eight wards:
 five on Osaka Bay, one in Tokyo, one in Paris and one in Sylhet, Bangladesh. It runs on Devnet,
 and RLUSD here is a self-issued test token.
@@ -173,6 +175,7 @@ sh scripts/devnet_check.sh             # confirm the vault, batch and escrow beh
 
 ## Learn more
 
+- [Demo video on YouTube](https://youtu.be/2PmkW1yaTso)
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): the architecture in one page.
 - [docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md): the demo, step by step.
 - [docs/NOTE.md](docs/NOTE.md): assumptions, threat model and what a real deployment needs.
