@@ -231,7 +231,10 @@ const RULES = {
       levels:[["200","200 mm in 24 h"],["300","300 mm in 24 h"],["450","450 mm in 24 h"],["600","600 mm in 24 h"]]},
     heatwave: {label:"Heatwave", measure:"wet-bulb globe temperature (°C)", sources:["Wellbian consensus","Wellbian station","Field reports (LLM)"],
       weights:{primary:.5,confirm:.35,reports:.15}, scale:[[28,20],[31,45],[33,65],[35,85],[37,100]],
-      levels:[["31","WBGT 31 (severe warning)"],["33","WBGT 33 (heat stroke alert)"],["35","WBGT 35 (special alert)"],["37","WBGT 37"]]}
+      levels:[["31","WBGT 31 (severe warning)"],["33","WBGT 33 (heat stroke alert)"],["35","WBGT 35 (special alert)"],["37","WBGT 37"]]},
+    earthquake: {label:"Earthquake", measure:"seismic intensity observed in the ward (JMA scale)", sources:["Seismic intensity (JMA)","Earthquake catalogue (USGS)","Field reports (LLM)"],
+      weights:{primary:.5,confirm:.3,reports:.2}, scale:[[4,10],[5,30],[5.5,45],[6,65],[6.5,85],[7,100]],
+      levels:[["5.5","Intensity 5 upper"],["6","Intensity 6 lower"],["6.5","Intensity 6 upper"],["7","Intensity 7"]]}
   },
   tiers:[{min:40,tier:1,mult:1},{min:60,tier:2,mult:1.5},{min:80,tier:3,mult:2}],
   perExtraMember:.25, maxFactor:2, repeatTopup:.2,

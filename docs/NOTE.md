@@ -949,3 +949,29 @@ replaced.
 
 Still not run: the ledger tests of the suite with these changes, the audit on these accounts,
 a wave of 8 full Batches, and a review that tops up three layers at once.
+
+## 15. The earthquake, read from two agencies (11 December 2026)
+
+The challenge names four disasters: earthquake, flood, coastal storm and heatwave. Three were
+read from real sources; the earthquake had been removed on 10 December (decision 120) because
+the instrument provider has no seismic data. It is back, read from two agencies instead.
+
+| # | Decision | Why | Instead of |
+|---|---|---|---|
+| 167 | The earthquake is a hazard of `rules.yaml` again (`instrument: shindo`), read by `app/oracle/seismic.py` and not from wellbian. `sources.evidence` sends it there, so the dashboard, the reviews and the agents take it as any other hazard | The agents, the fusion and the escrows never knew what a hazard measures | A weather reading standing in for an earthquake |
+| 168 | The first signal is the seismic intensity the Japan Meteorological Agency observed in the ward itself (`/bosai/quake/data/list.json`, per municipality code: JP-27-104 is 2710400). It is a measurement on the spot, from the municipality's seismometers, published minutes after the earthquake | It is the "shake-based zone score" of the track, already per ward | Magnitude and distance turned into an intensity by a formula |
+| 169 | The second signal is the USGS catalogue: the same earthquake, within 100 km and 120 s, magnitude 4.5 or more, located by another agency on its own network. The USGS has no intensity per ward: when it has the earthquake it confirms the intensity observed, when it does not it reads 0 and the payout stops. When the agency reports nothing for a ward, the USGS reads 0 only if it has nothing within 300 km | One agency's feed, forged or broken, must not release money alone | A second reading of the same agency |
+| 170 | The scale pays from intensity 5 upper (45, tier 1), 6 lower is tier 2 (65), 6 upper tier 3 (85). 5 lower scores 30 and pays nothing | 5 upper is where the agency's own description starts to list damage to buildings | Paying from 5 lower, which most houses stand without damage |
+
+### What was run
+
+Both formats were read in a browser on 11 December 2026, on the earthquake of 19 November 2026
+in Kumamoto: the agency's report (magnitude 5.7, intensity 5 lower in two municipalities) and
+the USGS's entry `us7000tz1n` (magnitude 5.3, 6 km and 23 s from the agency's). Those two
+answers are the fixtures of `tests/test_seismic.py` (15 tests): the real earthquake is read,
+confirmed, and pays nothing because 5 lower is under the trigger; the same report with a
+stronger class reaches the tiers; an earthquake only the agency reports is stopped.
+
+Not run: a live reading from the application (the two hosts could not be reached from where
+the code was written), an attestation of an earthquake on the ledger, and an earthquake that
+does reach the trigger, since none has since the feed was first read.

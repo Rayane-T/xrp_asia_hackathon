@@ -45,6 +45,22 @@ hazards:                        # one entry per hazard; adding a hazard is a cha
       - {key: "33", label: "WBGT 33 (heat stroke alert)", value: 33}
       - {key: "35", label: "WBGT 35 (special alert)", value: 35}
       - {key: "37", label: "WBGT 37", value: 37}
+  earthquake:                   # not weather: read from two agencies, see app/oracle/seismic.py
+    label: Earthquake
+    prefix: EQ
+    measure: seismic intensity observed in the ward (JMA scale, shindo)
+    sources: {primary: jma_seismic_intensity, confirm: usgs_catalogue, reports: field_reports}
+    instrument: shindo           # primary: the intensity the agency's seismometers observed in the municipality.
+                                 # confirm: the USGS located the same earthquake with its own network
+    weights: {primary: 0.5, confirm: 0.3, reports: 0.2}
+    # 5 lower (5.0) pays nothing: dishes fall, houses stand. 5 upper (5.5) is where unsecured furniture
+    # topples and weak walls crack, 6 lower (6.0) where houses of low resistance may lean or collapse
+    scale: [[4, 10], [5, 30], [5.5, 45], [6, 65], [6.5, 85], [7, 100]]
+    levels:
+      - {key: "5.5", label: "Intensity 5 upper", value: 5.5}
+      - {key: "6", label: "Intensity 6 lower", value: 6}
+      - {key: "6.5", label: "Intensity 6 upper", value: 6.5}
+      - {key: "7", label: "Intensity 7", value: 7}
 
 oracle:
   official:                     # the meteorological agency of each country: one adapter per source, see
@@ -54,6 +70,12 @@ oracle:
   watch:                        # the automatic watch, see app/oracle/watch.py. It runs when WATCH_EVERY_SECONDS is set
     hazard: typhoon
     min_seconds: 60             # never faster than this: wellbian's free tier allows 120 calls an hour
+  seismic:                      # the earthquake's two agencies, see app/oracle/seismic.py
+    max_age_minutes: 1440       # an earthquake older than a day is not read: its relief is no longer a first payment
+    official: {JP: jma}         # who observes the intensity per municipality. A zone is matched by its code:
+                                # JP-27-104 is the agency's 2710400
+    usgs: {min_magnitude: 4.5, match_km: 100, match_seconds: 120, quiet_km: 300}   # the same earthquake: this
+                                # close in place and time. quiet_km: how far the USGS is asked when the agency reports nothing
   instruments:                  # wellbian serves cities, each tied to one airport station. A zone is read
     max_age_minutes: 45         # only if it is listed here; a consensus older than this is not "now" and is not read
     rain_reports: 2             # flood: station reports of precipitation it takes to confirm the day's rain

@@ -6,6 +6,8 @@ not the registry's zones, so only what rules.yaml declares can be read:
 
     hazards.<hazard>.instrument     which measure answers this hazard: wind (typhoon), wbgt
                                     (heatwave) or rain (flood). A hazard without it cannot be read.
+                                    shindo (earthquake) is not weather and not wellbian: it is read
+                                    from two agencies, see app/oracle/seismic.py.
     hazards.<hazard>.official       true: the hazard also needs the country's official bulletin
     oracle.instruments.zones        zone -> {city, station, at}: the catalogue city and the ICAO
                                     station that stand for a zone, and where the zone is. A zone
@@ -76,7 +78,7 @@ from app.oracle import fusion, official
 PROVIDER = "wellbian"
 ATTRIBUTION = ("Powered by Weather Data Market", "https://weathermarket.io")  # the licence asks for this credit
 TIMEOUT = 10.0
-MEASURES = ("wind", "wbgt", "rain")
+MEASURES = ("wind", "wbgt", "rain", "shindo")   # shindo: not wellbian, see app/oracle/seismic.py
 
 Readings = Dict[str, Dict[str, float]]
 
@@ -278,7 +280,12 @@ def evidence(hazard: str, zones: Iterable[str], rules: Mapping[str, Any],
 
     client, official_client: transports for wellbian and for the agency, given by the tests and
     by the simulated typhoon of the watch. Without them the configured services are called.
+    For an earthquake they are the transports of the two agencies: client the country's, which
+    observes the intensity, official_client the USGS, which confirms the earthquake.
     """
+    if measure_of(hazard, rules) == "shindo":   # an earthquake is not weather: two agencies, no wellbian
+        from app.oracle import seismic  # local import: seismic imports this module
+        return seismic.evidence(hazard, zones, rules, client, official_client, now)
     if client is None and not configured():
         raise SourceNotReady("wellbian is not configured: set WELLBIAN_API_URL in .env")
     measure = measure_of(hazard, rules)
