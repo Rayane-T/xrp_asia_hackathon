@@ -353,8 +353,15 @@ def _watch_job(mode: str) -> None:
     """One reading of the typhoon watch asked from the dashboard ('live'), the invented typhoon
     ('simulated') or the replay of Typhoon Jebi ('jebi')."""
     if not _watch_busy.acquire(blocking=False):
-        _playing["refused"] = mode  # a reading is already running: a second one would only repeat it
-        return
+        if mode == "live":
+            return  # a reading is already running: a second one would only repeat it
+        # Another play is asked: the one in progress stops at its next pause, and this one follows.
+        _playing["refused"] = mode
+        watch.halt()
+        if not _watch_busy.acquire(timeout=300):
+            _playing["refused"] = ""
+            return
+    watch.halt(False)
     _playing.update(mode=mode, refused="")
     try:
         rules = rules_engine.load_rules(get_settings().rules_path)
