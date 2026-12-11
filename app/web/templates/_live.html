@@ -5,7 +5,7 @@
 {% elif playing %}<p class="msg">Playing: {{ playing }}. Each reading is a few seconds apart; the last one waits for the ledger.</p>{% endif %}
 <div class="live">
 <section class="scene hz-{{ hazard or 'none' }}">
-  <h2>The disaster {% if hazard %}<span class="hazard">{{ hazard }}</span>{% endif %} {% if check and check.simulated %}<span class="sim">simulated data</span>{% endif %}</h2>
+  <h2>The disaster {% if hazard %}<span class="hazard">{{ hazard }}</span>{% endif %} {% if check and check.simulated %}<span class="sim">{{ "replay of real records" if scene.title else "simulated data" }}</span>{% endif %}{% if scene.title %} <span class="muted">{{ scene.title }}</span>{% endif %}</h2>
   {% if check %}<p class="now"><b>{{ check.label or "Reading of the two sources" }}</b></p>
   {% elif latest %}<p class="now"><b>{{ latest.id }}</b> <span class="muted">started by hand: the wards show the attested score and tier</span></p>
   {% else %}<p class="now muted">No reading yet. Play a disaster with the buttons above.</p>{% endif %}

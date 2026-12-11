@@ -32,16 +32,29 @@ document.querySelectorAll("form[data-levels]").forEach(function (form) {
   var canvas = document.querySelector("canvas[data-scene]");
   if (!canvas || !canvas.getContext) { return; }
   var ctx = canvas.getContext("2d"), W = 1100, H = 470, MAP = 390;
-  var LON0 = 134.72, LAT0 = 34.80, KY = MAP / 0.38, KX = KY * 0.824;
+  var KY = MAP / 0.38, KX = KY * 0.824;
   var COLORS = { typhoon: "#ffcf5a", earthquake: "#ff8a5c", flood: "#5cb8ff", heatwave: "#ffa23c" };
   var STATE = { partial: "#e0a030", quiet: "#6f8296" };
   var INK = "#e6edf5", DIM = "#8aa1b8", PANEL = "rgba(11,20,36,0.9)", OK = "#3ddc97";
-  var LAND = [[134.72, 34.705], [134.99, 34.645], [135.07, 34.635], [135.13, 34.645], [135.19, 34.675], [135.26, 34.70],
-    [135.34, 34.715], [135.40, 34.70], [135.43, 34.688], [135.405, 34.665], [135.43, 34.64], [135.45, 34.60],
-    [135.44, 34.575], [135.42, 34.54], [135.39, 34.51], [135.36, 34.48], [135.33, 34.45], [135.30, 34.42],
-    [136.03, 34.42], [136.03, 34.80], [134.72, 34.80]];
-  var AWAJI = [[135.02, 34.61], [135.05, 34.57], [135.035, 34.50], [134.99, 34.42], [134.84, 34.42], [134.90, 34.52], [134.96, 34.585]];
-  var AIRPORT = [[135.215, 34.445], [135.265, 34.445], [135.265, 34.42], [135.215, 34.42]];
+  // Two schematic maps, each 0.38 degree of latitude high: Osaka Bay and Tokyo Bay.
+  var VIEWS = {
+    osaka: { lon0: 134.72, lat0: 34.80, land: [
+      [[134.72, 34.705], [134.99, 34.645], [135.07, 34.635], [135.13, 34.645], [135.19, 34.675], [135.26, 34.70],
+        [135.34, 34.715], [135.40, 34.70], [135.43, 34.688], [135.405, 34.665], [135.43, 34.64], [135.45, 34.60],
+        [135.44, 34.575], [135.42, 34.54], [135.39, 34.51], [135.36, 34.48], [135.33, 34.45], [135.30, 34.42],
+        [136.03, 34.42], [136.03, 34.80], [134.72, 34.80]],
+      [[135.02, 34.61], [135.05, 34.57], [135.035, 34.50], [134.99, 34.42], [134.84, 34.42], [134.90, 34.52], [134.96, 34.585]],
+      [[135.215, 34.445], [135.265, 34.445], [135.265, 34.42], [135.215, 34.42]]],
+      sea: ["Osaka Bay", 135.2, 34.56],
+      names: [["Awaji", 134.94, 34.47], ["Kobe", 135.19, 34.71], ["Sakai", 135.50, 34.555], ["Kansai airport (station)", 135.24, 34.452], ["OSAKA", 135.60, 34.50]] },
+    tokyo: { lon0: 139.084, lat0: 35.83, land: [
+      [[139.084, 35.45], [139.66, 35.45], [139.70, 35.50], [139.745, 35.525], [139.80, 35.545], [139.775, 35.585], [139.765, 35.625],
+        [139.80, 35.645], [139.86, 35.64], [139.93, 35.665], [140.02, 35.655], [140.10, 35.60], [140.08, 35.52],
+        [139.98, 35.45], [140.39, 35.45], [140.39, 35.83], [139.084, 35.83]]],
+      sea: ["Tokyo Bay", 139.90, 35.54],
+      names: [["Yokohama", 139.60, 35.47], ["Haneda airport (station)", 139.70, 35.565], ["Chiba", 140.16, 35.61], ["TOKYO", 139.62, 35.70], ["Kawasaki", 139.62, 35.535]] }
+  };
+  var view = VIEWS.osaka, city = "osaka";
   var TRACK = [[0, 900], [0.25, 700], [0.5, 300], [0.75, 220], [1, 110]];   // distance of the eye from the wards, by progress
   var STORM = 330, GALE = 520;
   var EPICENTRE = [135.27, 34.555];
@@ -49,8 +62,8 @@ document.querySelectorAll("form[data-levels]").forEach(function (form) {
   var data = null, key = "", since = 0, progress = 0, counted = 0, coins = [], reduced = false;
   try { reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches; } catch (e) {}
 
-  function X(lon) { return (lon - LON0) * KX; }
-  function Y(lat) { return (LAT0 - lat) * KY; }
+  function X(lon) { return (lon - view.lon0) * KX; }
+  function Y(lat) { return (view.lat0 - lat) * KY; }
   function shape(points) {
     ctx.beginPath();
     points.forEach(function (p, i) { if (i) { ctx.lineTo(X(p[0]), Y(p[1])); } else { ctx.moveTo(X(p[0]), Y(p[1])); } });
@@ -61,7 +74,7 @@ document.querySelectorAll("form[data-levels]").forEach(function (form) {
     var n = parseInt(hex.slice(1), 16);
     return "rgba(" + (n >> 16) + "," + ((n >> 8) & 255) + "," + (n & 255) + "," + a + ")";
   }
-  function wards() { return data ? data.wards.filter(function (w) { return w.city === "osaka"; }) : []; }
+  function wards() { return data ? data.wards.filter(function (w) { return w.city === city; }) : []; }
   function centre() {
     var list = wards(), x = 632, y = 155;
     if (list.length) {
@@ -100,12 +113,11 @@ document.querySelectorAll("form[data-levels]").forEach(function (form) {
     var sea = ctx.createLinearGradient(0, 0, 0, MAP); sea.addColorStop(0, "#081425"); sea.addColorStop(1, "#050b16");
     ctx.fillStyle = sea; ctx.fillRect(-20, -20, W + 40, MAP + 40);
     ctx.fillStyle = "#1b2c33"; ctx.strokeStyle = "#4a6876"; ctx.lineWidth = 1.2;
-    [LAND, AWAJI, AIRPORT].forEach(function (s) { shape(s); ctx.fill(); ctx.stroke(); });
+    view.land.forEach(function (s) { shape(s); ctx.fill(); ctx.stroke(); });
     ctx.fillStyle = "#5d7896"; ctx.font = "italic 13px system-ui, sans-serif"; ctx.textAlign = "center";
-    ctx.fillText("Osaka Bay", X(135.2), Y(34.56));
+    ctx.fillText(view.sea[0], X(view.sea[1]), Y(view.sea[2]));
     ctx.fillStyle = DIM; ctx.font = "12px system-ui, sans-serif";
-    ctx.fillText("Awaji", X(134.94), Y(34.47)); ctx.fillText("Kobe", X(135.19), Y(34.71)); ctx.fillText("Sakai", X(135.50), Y(34.555));
-    ctx.fillText("Kansai airport (station)", X(135.24), Y(34.452)); ctx.fillText("OSAKA", X(135.60), Y(34.50));
+    view.names.forEach(function (n) { ctx.fillText(n[0], X(n[1]), Y(n[2])); });
   }
 
   // The wind as the first animation drew it: short streaks carried by the wind field, turning
@@ -145,29 +157,36 @@ document.querySelectorAll("form[data-levels]").forEach(function (form) {
     ctx.lineWidth = 1.5; ctx.strokeStyle = "rgba(143,199,255,0.6)"; ctx.beginPath(); ctx.arc(x, y, GALE, 0, 7); ctx.stroke();
     ctx.setLineDash([]);
     ctx.font = "600 13px system-ui, sans-serif"; ctx.textAlign = "center";
-    if (y - STORM > 62) { ctx.fillStyle = "#ffcf5a"; ctx.fillText("storm area, 25 m/s or more", x, y - STORM - 8); }
-    if (y - GALE > 62) { ctx.fillStyle = "#8fc7ff"; ctx.fillText("gale area, 15 m/s", x, y - GALE - 8); }
+    if (y - STORM > 82) { ctx.fillStyle = "#ffcf5a"; ctx.fillText("storm area, 25 m/s or more", x, y - STORM - 8); }
+    if (y - GALE > 82) { ctx.fillStyle = "#8fc7ff"; ctx.fillText("gale area, 15 m/s", x, y - GALE - 8); }
     ctx.fillStyle = "#ffcf5a"; ctx.beginPath(); ctx.arc(x, y, 4, 0, 7); ctx.fill();
   }
 
   function earthquake(t, p, strong) {
-    var x = X(EPICENTRE[0]), y = Y(EPICENTRE[1]), hue = COLORS.earthquake, age = (t - since) / 1000;
-    for (var i = 0; i < 6; i++) {
-      var r = ((t / 1000 * 110 + i * 95) % 570);
-      ctx.strokeStyle = rgba(hue, Math.max(0, (0.25 + 0.6 * p) * (1 - r / 570))); ctx.lineWidth = 1 + 5 * p;
-      ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.stroke();
+    var far0 = data.wards.some(function (w) { return w.city !== city; }) ? 1.6 : 0;
+    var from = data.epicentre || EPICENTRE, x = X(from[0]), y = Y(from[1]), hue = COLORS.earthquake, age = (t - since) / 1000;
+    var c = centre(), reach = Math.sqrt((c[0] - x) * (c[0] - x) + (c[1] - y) * (c[1] - y)), far = x < 0 || x > W || y < 0 || y > MAP;
+    for (var i = 0; i < 6; i++) {                           // the waves, from where the earthquake started
+      var phase = (t / 1000 * 110 + i * 95) % 570, r = far ? reach - 330 + phase : phase;
+      ctx.strokeStyle = rgba(hue, Math.max(0, (0.25 + 0.6 * p) * (1 - phase / 570))); ctx.lineWidth = 1 + 5 * p;
+      if (r > 0) { ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.stroke(); }
     }
     if (age < 2.5) {                                      // the shock of this reading
       ctx.strokeStyle = rgba(hue, 0.9 * (1 - age / 2.5)); ctx.lineWidth = 3 + 9 * p;
-      ctx.beginPath(); ctx.arc(x, y, age * 240, 0, 7); ctx.stroke();
+      ctx.beginPath(); ctx.arc(x, y, far ? reach - 330 + age * 240 : age * 240, 0, 7); ctx.stroke();
     }
-    ctx.fillStyle = hue; ctx.beginPath();
+    ctx.fillStyle = hue; ctx.font = "600 12px system-ui, sans-serif";
+    if (far) {
+      ctx.textAlign = "right"; ctx.fillText((data.epicentre_label || "epicentre off this map") + "  \u2197", W - 16, 94);
+      return;
+    }
+    ctx.beginPath();
     for (var k = 0; k < 10; k++) {
       var rr = k % 2 ? 6 : 14, a = k * 0.6283 - 1.5708;
       ctx.lineTo(x + rr * Math.cos(a), y + rr * Math.sin(a));
     }
     ctx.closePath(); ctx.fill();
-    ctx.font = "600 12px system-ui, sans-serif"; ctx.textAlign = "center"; ctx.fillText("epicentre", x, y + 30);
+    ctx.textAlign = "center"; ctx.fillText("epicentre", x, y + 30);
   }
 
   function flood(t, p) {
@@ -207,7 +226,7 @@ document.querySelectorAll("form[data-levels]").forEach(function (form) {
   function places(t) {
     var list = wards().slice().sort(function (a, b) { return b.lat - a.lat; }), hue = colour();
     list.forEach(function (w, i) {
-      var x = X(w.lon), y = Y(w.lat), lx = 712, ly = 96 + i * 34;
+      var x = X(w.lon), y = Y(w.lat), lx = 712, ly = 116 + i * 34;
       ctx.strokeStyle = "rgba(200,215,230,0.5)"; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(lx - 8, ly - 4); ctx.stroke();
       if (w.state === "paid") {
         for (var k = 0; k < 2; k++) {
@@ -226,39 +245,41 @@ document.querySelectorAll("form[data-levels]").forEach(function (form) {
       ctx.fillStyle = DIM; ctx.font = "12px system-ui, sans-serif";
       ctx.fillText(w.figures || "", lx + ctx.measureText(w.name + "    ").width + 6, ly);
     });
-    var far = data ? data.wards.filter(function (w) { return w.city !== "osaka"; }) : [];
+    var far = data ? data.wards.filter(function (w) { return w.city !== city; }) : [], seen = {};
+    far = far.filter(function (w) { var k = w.city + w.state; if (seen[k]) { return false; } seen[k] = 1; return true; });
     far.forEach(function (w, i) {                            // wards of another city: off this map
-      var lx = 930, ly = 96 + i * 34, text = w.city.charAt(0).toUpperCase() + w.city.slice(1) + " · " + w.name + (w.state === "paid" ? ": paid" : ": calm");
+      var text = w.city.charAt(0).toUpperCase() + w.city.slice(1) + (w.city === "tokyo" ? " · " + w.name : " wards") + (w.state === "paid" ? ": paid" : w.state === "running" ? ": already followed" : w.state === "partial" ? ": one signal" : ": not hit") + (w.figures ? "  " + w.figures : "");
       ctx.font = "12px system-ui, sans-serif"; ctx.textAlign = "left";
+      var lx = W - 22 - ctx.measureText(text).width, ly = MAP - 16 - i * 30;
       ctx.fillStyle = PANEL; ctx.fillRect(lx - 20, ly - 17, ctx.measureText(text).width + 30, 24);
-      ctx.fillStyle = w.state === "paid" ? hue : STATE.quiet; ctx.beginPath(); ctx.arc(lx - 9, ly - 5, 5, 0, 7); ctx.fill();
+      ctx.fillStyle = w.state === "paid" || w.state === "running" ? hue : STATE[w.state] || STATE.quiet; ctx.beginPath(); ctx.arc(lx - 9, ly - 5, 5, 0, 7); ctx.fill();
       ctx.fillStyle = INK; ctx.fillText(text, lx, ly);
     });
   }
 
   function header(p) {
     var hue = colour();
-    ctx.fillStyle = "rgba(8,16,30,0.92)"; ctx.fillRect(0, 0, W, 52);
+    ctx.fillStyle = "rgba(8,16,30,0.92)"; ctx.fillRect(0, 0, W, 72);
     ctx.textAlign = "left"; ctx.font = "600 14px system-ui, sans-serif";
     if (!data || !data.hazard) {
       ctx.fillStyle = DIM; ctx.fillText(data && data.playing ? "Starting: " + data.playing + "…" : "No reading yet. Play a disaster with the buttons above.", 16, 24);
       return;
     }
-    var name = data.hazard.charAt(0).toUpperCase() + data.hazard.slice(1), w = ctx.measureText(name).width + 20;
+    var name = data.title || data.hazard.charAt(0).toUpperCase() + data.hazard.slice(1), w = ctx.measureText(name).width + 20;
     ctx.fillStyle = hue; ctx.fillRect(14, 9, w, 22); ctx.fillStyle = "#0b1424"; ctx.fillText(name, 24, 25);
     ctx.fillStyle = INK; ctx.fillText("Reading " + data.step + " of " + data.steps, 24 + w, 25);
     ctx.font = "13px system-ui, sans-serif"; ctx.fillStyle = "#c3d2e6";
-    var label = (data.playing && data.playing !== data.hazard ? "(" + data.playing + " is starting) " : "") + (data.label || ""), room = W - (150 + w) - (data.simulated ? 170 : 16);
+    var label = (data.playing && data.playing !== data.hazard ? "(" + data.playing + " is starting) " : "") + (data.label || ""), room = W - 32;
     while (label.length > 8 && ctx.measureText(label).width > room) { label = label.slice(0, -4) + "…"; }
-    ctx.fillText(label, 140 + w, 25);
-    if (data.simulated) { ctx.textAlign = "right"; ctx.fillStyle = "#ffcf5a"; ctx.fillText(data.playing ? "playing · simulated data" : "simulated data", W - 16, 25); }
-    ctx.fillStyle = "#24364d"; ctx.fillRect(16, 41, W - 32, 3);    // the play's time bar, one tick per reading
-    ctx.fillStyle = hue; ctx.fillRect(16, 41, (W - 32) * Math.min(p, 1), 3);
+    ctx.fillText(label, 16, 49);
+    if (data.simulated) { ctx.textAlign = "right"; ctx.fillStyle = "#ffcf5a"; ctx.fillText((data.playing ? "playing · " : "") + (data.title ? "replay of real records" : "simulated data"), W - 16, 25); }
+    ctx.fillStyle = "#24364d"; ctx.fillRect(16, 61, W - 32, 3);    // the play's time bar, one tick per reading
+    ctx.fillStyle = hue; ctx.fillRect(16, 61, (W - 32) * Math.min(p, 1), 3);
     for (var i = 1; i <= data.steps && data.steps <= 60; i++) {
       var x = 16 + (W - 32) * i / data.steps;
-      ctx.fillStyle = i <= data.step ? hue : "#4a6076"; ctx.fillRect(x - 1, 37, 2, 11);
+      ctx.fillStyle = i <= data.step ? hue : "#4a6076"; ctx.fillRect(x - 1, 57, 2, 11);
     }
-    ctx.beginPath(); ctx.arc(16 + (W - 32) * Math.min(p, 1), 42.5, 5, 0, 7); ctx.fillStyle = hue; ctx.fill();
+    ctx.beginPath(); ctx.arc(16 + (W - 32) * Math.min(p, 1), 62.5, 5, 0, 7); ctx.fillStyle = hue; ctx.fill();
   }
 
   function ledger(t, dt) {
@@ -310,6 +331,7 @@ document.querySelectorAll("form[data-levels]").forEach(function (form) {
     var scale = canvas.clientWidth ? Math.max(1, Math.min(2, (window.devicePixelRatio || 1))) : 1;
     if (canvas.width !== W * scale) { canvas.width = W * scale; canvas.height = H * scale; }
     ctx.setTransform(scale, 0, 0, scale, 0, 0);
+    city = data && VIEWS[data.focus] ? data.focus : "osaka"; view = VIEWS[city];
     var target = 0, strong = false;
     if (data && data.hazard) {
       var final = data.step >= data.steps;                    // between two readings the scene keeps moving toward the next one

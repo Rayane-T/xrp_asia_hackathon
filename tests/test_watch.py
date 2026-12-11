@@ -120,48 +120,64 @@ BAY_WARD, TOKYO_WARD = "JP-27-104", "JP-13-108"
 
 
 def played(hazard, monkeypatch):
+    """A replay, with a registry of its own: a ward attested is followed from then on."""
     monkeypatch.setenv("WELLBIAN_API_URL", "https://wellbian.test")
-    sent = []
-    checks = watch.play_hazard(RULES, hazard, pause=0, attest=recorder(sent), running=NOBODY)
+    sent, followed = [], {}
+
+    def attest(disaster_id, hazard_name, readings, basis, simulated):
+        followed.update({zone: disaster_id for zone in readings["primary"]})
+        return recorder(sent)(disaster_id, hazard_name, readings, basis, simulated)
+
+    checks = watch.play_hazard(RULES, hazard, pause=0, attest=attest, running=lambda *a: dict(followed),
+                               rise=lambda *a: None)
     return checks, sent
 
 
-def test_the_played_earthquake_pays_only_when_the_second_agency_has_it_too(monkeypatch):
+def test_the_tohoku_earthquake_pays_koto_once_the_usgs_has_it_and_never_osaka(monkeypatch):
     checks, sent = played("earthquake", monkeypatch)
-    ward = [c["zones"][BAY_WARD] for c in checks]
-    assert [z["verdict"] for z in ward] == ["no strong earthquake", "intensity reported by the agency, the USGS has no such "
+    koto, bay = [c["zones"][TOKYO_WARD] for c in checks], [c["zones"][BAY_WARD] for c in checks]
+    assert [z["verdict"] for z in koto] == ["no strong earthquake", "intensity reported by the agency, the USGS has no such "
                                              "earthquake: not paid", "earthquake here now"]
-    assert [(z["official"], z["measured"]) for z in ward] == [(4.0, 4.0), (6.5, 0.0), (6.0, 6.0)]
-    assert all(c["zones"][TOKYO_WARD]["verdict"] == "no strong earthquake" for c in checks)
+    assert [(z["official"], z["measured"]) for z in koto] == [(0.0, 0.0), (5.5, 0.0), (5.5, 5.5)]   # 5 upper, as observed
+    assert [(z["official"], z["measured"]) for z in bay] == [(0.0, 0.0), (3.0, 0.0), (3.0, 3.0)]
+    assert all(z["verdict"] == "no strong earthquake" for z in bay)
     assert [bool(c["disaster"]) for c in checks] == [False, False, True] and checks[2]["disaster"].startswith("EQ-SIM-")
     assert len(sent) == 1 and sent[0]["hazard"] == "earthquake" and sent[0]["simulated"]
-    assert set(sent[0]["readings"]["primary"]) == set(sent[0]["readings"]["confirm"]) == {
-        "JP-27-104", "JP-27-107", "JP-27-108", "JP-27-113", "JP-27-125"}
+    assert set(sent[0]["readings"]["primary"]) == set(sent[0]["readings"]["confirm"]) == {TOKYO_WARD}
+    assert "M9" in koto[2]["bulletin"] and "38.1N 142.9E" in koto[2]["bulletin"]
     assert checks[2]["columns"] == ["Observed by the agency (intensity)", "Confirmed by the USGS (intensity)"]
 
 
-def test_the_played_flood_needs_the_warning_the_rain_and_the_station(monkeypatch):
+def test_the_floods_of_october_2019_pay_koto_when_the_days_rain_passes_the_trigger(monkeypatch):
     monkeypatch.delenv("WELLBIAN_API_KEY", raising=False)
     checks, sent = played("flood", monkeypatch)
-    ward = [c["zones"][BAY_WARD] for c in checks]
-    assert ward[0]["verdict"] == "no flood"
-    assert ward[1]["verdict"] == "rain without the agency's heavy rain warning: not paid"
-    assert ward[2]["verdict"] == "a warning and rain in the consensus, the station saw none: not paid"
-    assert ward[3]["verdict"] == "flood here now" and ward[3]["official"] == 320 and "heavy rain: warning" in ward[3]["bulletin"]
-    assert [bool(c["disaster"]) for c in checks] == [False, False, False, True] and checks[3]["disaster"].startswith("FL-SIM-")
-    assert len(sent) == 1 and TOKYO_WARD not in sent[0]["readings"]["primary"]
+    koto, bay = [c["zones"][TOKYO_WARD] for c in checks], [c["zones"][BAY_WARD] for c in checks]
+    assert [(z["official"], z["measured"]) for z in koto] == [(49.5, 45), (137.5, 102), (169.5, 117)]
+    assert [z["verdict"] for z in koto] == ["no flood", "no flood", "flood here now"]
+    assert "heavy rain: warning" in koto[2]["bulletin"]
+    assert [z["official"] for z in bay] == [49.5, 72.0, 79.0] and all(z["verdict"] == "no flood" for z in bay)
+    assert [bool(c["disaster"]) for c in checks] == [False, False, True] and checks[2]["disaster"].startswith("FL-SIM-")
+    assert len(sent) == 1 and set(sent[0]["readings"]["primary"]) == {TOKYO_WARD}
     import os
-    assert "WELLBIAN_API_KEY" not in os.environ   # the subscriber's token of the simulation is taken back
+    assert "WELLBIAN_API_KEY" not in os.environ   # the subscriber's token of the replay is taken back
 
 
-def test_the_played_heatwave_needs_the_station_to_have_recorded_the_heat(monkeypatch):
+def test_the_heatwave_of_july_2018_pays_every_ward_at_the_first_reading_and_is_followed_after(monkeypatch):
     monkeypatch.delenv("WELLBIAN_API_KEY", raising=False)
     checks, sent = played("heatwave", monkeypatch)
-    ward = [c["zones"][BAY_WARD] for c in checks]
-    assert [z["verdict"] for z in ward] == ["no heatwave", "the consensus shows the heat, the station did not record it: not paid",
-                                             "heatwave here now"]
-    assert all(c["zones"][TOKYO_WARD]["verdict"] == "no heatwave" for c in checks)
-    assert len(sent) == 1 and sent[0]["hazard"] == "heatwave" and checks[2]["disaster"].startswith("HW-SIM-")
+    koto, bay = [c["zones"][TOKYO_WARD] for c in checks], [c["zones"][BAY_WARD] for c in checks]
+    assert [(z["official"], z["measured"]) for z in koto] == [(31.5, 34.5), (34.4, 36.4), (35.4, 40.1)]
+    assert [(z["official"], z["measured"]) for z in bay] == [(32.7, 33.2), (35.6, 39.6), (35.9, 41.9)]
+    assert koto[0]["verdict"] == bay[0]["verdict"] == "heatwave here now"
+    assert all("followed by its reviews" in z["verdict"] for z in koto[1:] + bay[1:])
+    assert len(sent) == 1 and sent[0]["hazard"] == "heatwave" and checks[0]["disaster"].startswith("HW-SIM-")
+    assert len(sent[0]["readings"]["primary"]) == 6
+
+
+def test_every_replay_tells_the_scene_its_name_and_where_to_look():
+    assert set(watch.SCENES) == set(watch.PLAYS)
+    assert all(told["title"] and told["focus"] in ("osaka", "tokyo") for told in watch.SCENES.values())
+    assert watch.SCENES["earthquake"]["epicentre"] == [142.86, 38.1033]
 
 
 def test_every_hazard_of_the_rules_can_be_played():

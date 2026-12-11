@@ -12,7 +12,9 @@ import time
 from typing import Any, Dict, List, Mapping, Optional, Sequence
 
 from app import db
+from app.oracle import watch
 
+NAMED = re.compile(r"[A-Z]{2}-(?:SIM|LIVE)-\d+")
 STEP = re.compile(r"^(\d+)/(\d+) ")   # a played reading is labelled "2/4 ..."
 STATES = {"paid": "both signals: paid", "partial": "one signal only: not paid",
           "running": "already followed by a disaster", "quiet": "nothing"}
@@ -49,7 +51,12 @@ def scene(rules: Mapping[str, Any], names: Mapping[str, str], shown: Mapping[str
     step = STEP.match((check or {}).get("label", ""))
     number, total = (int(step.group(1)), int(step.group(2))) if step else (1, 1)
     disaster = held.get("disaster") or {}
+    told = dict(watch.SCENES.get(hazard, {})) if check and check.get("simulated") and step else {}
+    if hazard == "typhoon" and "Jebi" in (check or {}).get("label", ""):
+        told = {"title": "Typhoon Jebi, 4 September 2018", "focus": "osaka"}
     return {
+        "title": told.get("title", ""), "focus": told.get("focus", "osaka"), "epicentre": told.get("epicentre"),
+        "epicentre_label": told.get("epicentre_label", ""),
         "hazard": hazard, "simulated": bool((check or {}).get("simulated", disaster.get("simulated", False))),
         "label": STEP.sub("", (check or {}).get("label", "")) or (disaster.get("id", "") if not check else ""),
         "step": min(number, total), "steps": max(total, 1), "at": (check or {}).get("at", 0),
@@ -118,6 +125,9 @@ def view(rules: Mapping[str, Any], checks: Sequence[Mapping[str, Any]],
         check = None                      # a disaster started after the reading: the map shows it
     quiet = bool(check) and not check.get("disaster")   # a reading that attested nothing: nothing on the ledger for it
     on_ledger = None if quiet else disaster
+    if quiet:   # unless its wards are already followed by a disaster: then that one is what the ledger holds
+        named = NAMED.search(" ".join([check.get("outcome", "")] + [z.get("verdict", "") for z in check["zones"].values()]))
+        on_ledger = db.one("SELECT * FROM disasters WHERE id = %s", (named.group(0),)) if named else None
     if check:
         shown, hazard = from_check(check), check.get("hazard", "typhoon")
         columns = list(check.get("columns") or ("Official bulletin (m/s)", "Measured now (m/s)"))

@@ -5,17 +5,17 @@
 {% if tab == 'live' %}
 {% if demo %}
 <section class="plays">
-  <span class="muted">Play a disaster with simulated data:</span>
-  <form method="post" action="/watch/simulate" class="inline"><button type="submit">Typhoon</button></form>
-  <form method="post" action="/watch/play/earthquake" class="inline"><button type="submit">Earthquake</button></form>
-  <form method="post" action="/watch/play/flood" class="inline"><button type="submit">Flood</button></form>
-  <form method="post" action="/watch/play/heatwave" class="inline"><button type="submit">Heatwave</button></form>
-  <form method="post" action="/watch/replay" class="inline"><button type="submit" class="ghost">Replay Typhoon Jebi (2018 records)</button></form>
+  <span class="muted">Replay a real disaster:</span>
+  <form method="post" action="/watch/replay" class="inline"><button type="submit">Typhoon · Jebi, 2018</button></form>
+  <form method="post" action="/watch/play/earthquake" class="inline"><button type="submit">Earthquake · Tohoku, 2011</button></form>
+  <form method="post" action="/watch/play/flood" class="inline"><button type="submit">Flood · East Japan, 2019</button></form>
+  <form method="post" action="/watch/play/heatwave" class="inline"><button type="submit">Heatwave · July 2018</button></form>
+  <form method="post" action="/watch/simulate" class="inline"><button type="submit" class="ghost">Invented typhoon (four steps)</button></form>
 </section>
 {% endif %}
 <section class="stage">
   <canvas data-scene="/live.json" width="1100" height="470" role="img" aria-label="The disaster over Osaka Bay as the play goes, and the ledger's steps under it"></canvas>
-  <p class="muted small">Schematic coast of Osaka Bay, drawn by hand. The motion follows the readings of the play; the ledger track lights up as each step is recorded.</p>
+  <p class="muted small">Schematic coasts of Osaka Bay and Tokyo Bay, drawn by hand. The figures of a replay are the published records of that day; the motion follows its readings, and the ledger track lights up as each step is recorded.</p>
 </section>
 <div data-refresh="/frag/live"></div>
 {% else %}

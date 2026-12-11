@@ -1057,3 +1057,40 @@ against a ledger, so the escrows and transactions shown in that check were not r
 earthquake, the flood and the heatwave, on rows written by hand in a local Postgres: no script
 error, and the four drawings were looked at. Not run: the scene against a ledger, nor a play
 watched from its first reading to its last in the running application.
+
+## 21. The earthquake, the flood and the heatwave are replays of real disasters (11 December 2026)
+
+The three plays of section 17 were invented. They are now replays of disasters Japan remembers,
+read where each reached the wards of the registry, like the replay of Typhoon Jebi.
+
+| # | Decision | Why | Instead of |
+|---|---|---|---|
+| 187 | **Earthquake: the Great East Japan Earthquake, 11 March 2011, 14:46.** The agency's list answers with its own figures: magnitude 9.0, 38.1033 N 142.86 E, 24 km deep, intensity 5 upper in Koto (its stations at Toyo, Morishita and Edagawa) and 3 in the five Osaka wards. The USGS answers with its event `official20110311054624120_30`: M 9.1, 38.297 N 142.373 E, 6 seconds and 48 km from the agency's. Koto is paid at tier 1 (5 upper scores 45); Osaka at 3 is not | A real earthquake that reached a registered ward above the trigger | An invented earthquake under Osaka Bay |
+| 188 | **Flood: 12 October 2019, the rain of Typhoon Hagibis over eastern Japan.** The rain of the day is the hourly record of the agency's Tokyo station summed since midnight (49.5 mm at 09:00, 137.5 at 15:00, 169.5 at 18:00, 209.5 by midnight) and of its Osaka station (49.5, 72, 79). The station signal is the count of Haneda's reports with rain (45 of 45, 102 of 102, 117 of 117) and of Kansai's (40, 63, 70). Koto is paid at 18:00, when the day passes 150 mm | The flood most of the country remembers, and Tokyo's station passed the trigger that day | An invented 320 mm in Osaka |
+| 189 | **Heatwave: 23 July 2018**, the day of the national record. Temperature and humidity are the hourly records of the agency's Tokyo and Osaka stations at 06:00, 12:00 and 14:00; the station signal is the highest temperature and the mean humidity of Haneda's and Kansai's reports up to that hour. With the estimate of WBGT the rules use, all six wards pass the trigger at the first reading, 06:00, and the later readings only ask for a review | The night never cooled: this is what the records give, and it is not arranged to look gradual | Invented temperatures |
+| 190 | A replay keeps today's clock, as the plays did, and its label gives the real date and hour. In the earthquake, the reading where the agency is alone is shown before the USGS answers to show one agency alone: the order is ours, the figures are not | The sources judge the age of what they read against the present | Setting the clock back to 2011 |
+| 191 | The scene has a second map, Tokyo Bay, and each replay says where to look and what it is called (`watch.SCENES`); the Tohoku epicentre is off the map and its waves arrive from the north-east | Two of the three replays are paid in Koto | Showing Tokyo as a line of text beside Osaka |
+
+### Where the figures come from
+
+Read on 11 December 2026 through the browser, not by the application: the agency's seismic
+intensity database (`data.jma.go.jp/eqdb`, event 20110311144618), its past weather tables for
+the stations Tokyo (47662) and Osaka (47772), the USGS catalogue, and the reports of Haneda
+(RJTT) and Kansai (RJBB) in the archive of the Iowa Environmental Mesonet.
+
+### What is not established
+
+- That a heavy rain warning was in force for Koto at 18:00 on 12 October 2019. The agency's
+  report on that typhoon says warnings and, for 25 municipalities of Tokyo, a special warning
+  were issued that day; the hour for Koto was not found. The replay takes the warning as in
+  force for Koto and none for Osaka, whose rain is under the trigger either way.
+- The consensus signal is played by the agency's city station and the station signal by the
+  airport. wellbian's consensus did not exist on those days.
+- The WBGT estimate passes the trigger on any humid summer morning. That is a question for the
+  rules, not for the replay.
+
+### What was run
+
+`tests/test_watch.py`: the three replays give the figures above and attest Koto alone for the
+earthquake and the flood, the six wards for the heatwave. The scene was opened in a headless
+browser for the three. Not run: a replay against a ledger.
