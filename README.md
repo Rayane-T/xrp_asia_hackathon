@@ -5,8 +5,9 @@ household in the affected wards has its aid locked for it on the ledger within m
 aid can only end in two ways: paid to the verified household, or returned to the donor that
 funded it.
 
-Built for the XRP Asia hackathon (BCK26), played on Osaka Bay with 35 synthetic households in
-six wards. It runs on Devnet, and RLUSD here is a self-issued test token.
+Built for the XRP Asia hackathon (BCK26), played with 43 synthetic households in eight wards:
+five on Osaka Bay, one in Tokyo, one in Paris and one in Sylhet, Bangladesh. It runs on Devnet,
+and RLUSD here is a self-issued test token.
 
 ## The problem
 
@@ -125,16 +126,19 @@ the disaster next to the ledger activity, plus survivor, donor, field agent and 
   batches, escrows, credentials, expiry and refund, freeze and clawback.
 - **Read live from the real services:** the JMA, USGS, wellbian and GDACS formats. No disaster
   was under way when they were read, so none has been attested from a live reading.
-- **Played for the demo:** the typhoon is a replay of Typhoon Jebi (4 September 2018) from
-  public archives, and the earthquake, flood and heatwave are played through the same watch
-  with answers in the shape of the real services. Such attestations are marked simulated on
-  the ledger.
+- **Played for the demo:** four replays of real disasters, read from public archives and
+  passed through the same watch: Typhoon Jebi in Osaka (4 September 2018), the Great East
+  Japan Earthquake as felt in Tokyo (11 March 2011), the Sylhet floods (June 2022) and the
+  Paris heatwave (25 July 2019). Outside Japan no agency warning is read: the two signals are
+  a weather service gauge or the ERA5 reanalysis, and airport reports or the reanalysis. Such
+  attestations are marked simulated on the ledger.
 - **Simulated:** the identity check by default, both radios of the offline claim, and the
   households. Nothing has run on a phone or a relay box.
 - **Confirmed on public Devnet:** vault, batch and escrow checks, a full run from attestation
-  to audit, the Jebi replay and the community gifts. The played earthquake, flood and heatwave,
-  the review cycle, the hold council and the offline claim have run on a local node or in tests
-  only.
+  to audit, the Jebi replay and the community gifts. The review cycle, the hold council and the
+  offline claim have run on a local node or in tests only. The earthquake, flood and heatwave
+  replays have run in tests only, not yet against a ledger. The Paris and Sylhet wards, their
+  households and wallets were created on Devnet on 11 December 2026.
 
 Known limits of this proof of concept: the backend holds every key, the identity check is
 off-ledger, and the dashboard has no login, so it must stay bound to `127.0.0.1`.
