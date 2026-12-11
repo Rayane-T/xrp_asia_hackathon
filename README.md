@@ -23,26 +23,31 @@ anyone can audit every escrow from a public node with no database and no key.
 
 ## How it works
 
-```mermaid
-flowchart LR
-    A[Detect<br/>two independent signals] --> B[Attest<br/>2 of 3 agents sign on the ledger]
-    B --> C[Lock<br/>one escrow per household and donor]
-    C --> D[Verify<br/>identity credential]
-    D --> E[Pay<br/>escrow released to the household]
-    C --> F[Return<br/>unclaimed aid goes back to its donor at expiry]
-```
+<p align="center">
+  <img src="docs/diagram/pipeline.png" alt="The Iris pipeline: evidence off the ledger, the watch, the oracle committee, the disbursement engine, and the attestation, vault, escrows, credential and household wallet on the XRP Ledger" width="820">
+</p>
 
-1. **Detect.** A watch reads the data sources at a fixed interval. A ward qualifies only when
-   two independent signals agree at the same moment, and a source that is too old is set aside.
-2. **Attest.** Three software agents each read one source, exchange signed messages and agree
-   on one damage score per ward. The committee account needs two of three signatures and its
-   master key is disabled, so the ledger itself enforces the quorum.
-3. **Lock.** The engine re-reads the attestation from the ledger, computes each amount from the
-   public rules, and creates one conditional escrow per household and per donor, funded from a
-   shared vault in all-or-nothing batches.
-4. **Verify.** After an identity check, the household's wallet accepts a credential on the
-   ledger. Only then is the secret that opens its escrows released.
-5. **Pay or return.** A verified household is paid. Every escrow carries an expiry, after which
+Blue is evidence, purple the agents that read it, amber what runs off the ledger, and green
+what lives on the XRP Ledger, with the objects that hold money in solid green. Thick arrows are
+the main path; dashed arrows are reviews and refunds.
+
+1. **Evidence.** Each hazard has an official agency source (JMA) and an independent
+   measurement (wellbian or USGS). Signed reports from accredited field agents come later.
+2. **Watch.** The watch reads the sources at a fixed interval. A ward qualifies only when both
+   signals are current and above the trigger; a source that is too old is set aside.
+3. **Attest.** Three software agents exchange signed messages and agree on one damage score
+   per ward. The committee account needs two of three signatures and its master key is
+   disabled, so the ledger itself enforces the quorum.
+4. **Review.** As ground reports arrive, later reviews can top up an attestation, never take
+   back. If the reports contradict the instruments, the review is held and goes to a council
+   of five parties, three of whom must sign.
+5. **Compute.** The engine re-reads the attestation from the ledger, runs the fraud pre-check
+   and computes each amount from the public rules in `rules.yaml`.
+6. **Lock.** Donors deposit into a shared vault. The engine creates one conditional escrow per
+   household and per donor, funded from the vault in all-or-nothing batches.
+7. **Verify.** After an identity check, the household's wallet accepts the `RELIEF_VERIFIED`
+   credential on the ledger. Only then is the secret that opens its escrows released.
+8. **Pay or return.** A verified household is paid. Every escrow carries an expiry, after which
    anyone can cancel it and the ledger refunds the donor that funded it, and nobody else.
 
 ## Four hazards, each needing two signals
