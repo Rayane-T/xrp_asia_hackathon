@@ -861,3 +861,91 @@ Not run: a
 disaster paid on Devnet since the score follows from the conditions; the audit on Devnet with
 the condition codes; the record check through Claude (the scripted voice checked every record
 above).
+
+## 14. Faster escrow creation (11 December 2026)
+
+On Devnet a layer created 8 escrows per pair of awaited transactions (withdrawal, then Batch),
+and the three layers ran one after the other: 38 escrows took three minutes on 7 December, and
+the time grew in proportion to the number of households.
+
+| # | Decision | Why | Instead of |
+| --- | --- | --- | --- |
+| 161 | The donor layers create their escrows at the same time, one thread per layer (`LAYERS_PARALLEL`, on by default; `0` puts them back one after the other). Replaces the second half of decision 8 | They are separate accounts with their own sequence numbers and their own shares of the vault; each holds its own lock and writes only its own rows | Layers in sequence |
+| 162 | In escrows mode a layer may send several Batches before waiting (`BATCH_WAVE`, 1 by default, 8 at most): one withdrawal for the wave, awaited, then the Batches with consecutive sequence numbers, then one wait for all of them. Off by default until it has run on a ledger | A node queues about ten transactions per account, so 8 Batches is 64 escrows per wave instead of 8 | Tickets, which do not keep the order of the withdrawal and the Batches and cost a transaction and a reserve each |
+| 163 | A Batch of a wave that did not enter a ledger before its `LastLedgerSequence` is tried once more in the next wave; a Batch that entered a ledger and created nothing is failed, as before. Every transaction sent is followed by its hash until one or the other is certain, also when the node did not answer | After a Batch that does not apply, the sequences of those behind it no longer follow on, so they expire; once expired they can never apply, so a second attempt cannot create an escrow twice | Failing every escrow behind a refused Batch |
+| 164 | What a wave withdrew and did not lock is re-deposited before the next wave. The money is loose for the time of a wave (two waits) and not of one ledger | One withdrawal per wave halves the transactions and removes any dependence on a withdrawal that is not validated yet | A withdrawal per Batch, sent ahead of it without waiting |
+
+### What was run
+
+`tests/test_batch_wave.py`, 12 tests with a stand-in for the ledger: groups, one wave, several
+waves, a Batch that does not apply in the middle of a wave, a Batch the node will not take, a
+refused withdrawal, the layers at the same time, the summary. They pass. Signing an autofilled
+Batch with a sequence chosen by hand was checked against xrpl-py 5.2.1, with no node.
+
+On public Devnet the same day, by the project owner: `BATCH_WAVE=8 sh scripts/devnet_check.sh`,
+13 checks passed with throwaway wallets. Both Batches of that script went through the wave
+path: one of two escrows that applied, and one with an impossible escrow, which created
+nothing and left the pool whole (500 in the vault, none loose).
+
+Then `scripts/wave_check.py` on public Devnet, by the project owner, throwaway wallets, all 9
+checks passed:
+
+| Step | Result |
+| --- | --- |
+| One Batch at a time, 16 escrows | 94 s, 5.9 s per escrow (about 23 s for each awaited transaction that day) |
+| One wave, 20 escrows in three Batches | 62 s, 3.1 s per escrow; three Batches, 20 distinct sequences, each escrow with the destination and condition asked for; 930 in the vault, none loose |
+| A wave whose middle Batch cannot apply | Its 8 escrows not created, the 12 others created, none twice, the pool whole (907 in the vault, none loose). 160 s: the Batch behind the refused one expired and went again in a second wave |
+| Two layers at the same time, 16 escrows each | 43 s for 32 escrows, 1.3 s per escrow; both pools exact, none loose |
+
+A wave costs about a minute on Devnet whatever it holds (one awaited withdrawal, one wait for
+the Batches, the reads), so the gain grows with its size: these waves held 2 or 3 Batches, a
+full one holds 8. A full wave of 64 escrows was not measured.
+
+Not run: a full wave of 8 Batches; three layers in parallel through the engine; a disaster
+paid with these changes; the ledger tests of the suite.
+
+### First replay on the Devnet demo accounts, and what it changed (11 December 2026)
+
+Replay of Typhoon Jebi through the dashboard with `BATCH_WAVE=8`, by the project owner. The
+fifth reading was attested at 06:58:34 UTC by AgentA and AgentB; National and Prefecture each
+withdrew their share at the same time and each sent its 25 escrows in one wave; the 50 escrows
+(27,200.25) were on the ledger about a minute and a half later, where one Batch at a time
+needs about five minutes. No escrow failed.
+
+The review of the sixth reading did not complete. The public node refused 96 connections
+during the run (`httpx.ConnectTimeout`), with the dashboard polling it and three layers
+writing at once. National stopped while waiting for its Batches, Prefecture while re-depositing
+what a wave had not locked, and the NGO before it started, on the read of its XRP reserve,
+which also ended the review. The rows stayed pending for the keeper to settle from the ledger.
+What the ledger held after that was not checked here.
+
+| # | Decision | Why | Instead of |
+| --- | --- | --- | --- |
+| 165 | A connection the node did not take is asked again, up to five times over 7.5 s, for every request (`_PatientClient`). A request that left and got no answer is not repeated there | The request did not leave, so asking again cannot send anything twice; a public node does this to a client that opens many connections at once | Failing the run on the first refusal; repeating every failed request, which could repeat a submission |
+| 166 | Waiting for a wave survives a node that does not answer: it asks again until the deadline. A re-deposit that fails after a wave is logged and left to the keeper's `reconcile()`, and the escrows the wave created are still recorded. A layer that fails before it starts leaves its rows pending and does not stop the other layers or the run | In each of the three cases the first replay lost known results, or the whole review, to one refused connection | Leaving all of it to `resolve_pending()` |
+
+Tests: `tests/test_batch_wave.py` has 15 tests and they pass with a stand-in for the ledger.
+Not run on a ledger: decisions 165 and 166, and a review that tops up three layers at once.
+
+### Second run on the Devnet demo accounts, with decisions 165 and 166 (11 December 2026)
+
+A simulated typhoon injected from the dashboard by the project owner, 38 m/s on the five wards
+of Osaka Bay, three sources agreeing, `BATCH_WAVE=8`, layers in parallel. Attested at 07:27:42
+UTC by the three agents, tier 2 on the five wards. The dashboard reported "62 escrows created,
+0 failed" less than 2 min 50 s after the attestation: 25 from National (29,143.12), 25 from
+Prefecture (11,657.25) and 12 from the NGO (7,020.00), 47,820.37 in all, the amount the rules
+give at tier 2. The open gifts of the community layer were shared at the same disaster, 25
+more escrows for 256.97. Each layer's available amount plus what it locked equals what it held
+before (100,000, 30,000, 20,250 and 257.15), with none loose and no row left pending. One
+Batch at a time, at the 5.9 s per escrow measured the same day, these 87 escrows take about
+eight and a half minutes.
+
+Before that run the first one had settled by itself: its 50 first escrows expired and went
+back to their donors, and the keeper settled the rows of the interrupted review from the
+ledger (33 created, 29 not, among them the 12 of the NGO). 22 escrows of the community layer
+show as closed externally: they were cancelled at expiry and the money returned, but the
+record of the cancellation was lost, on a refused connection or when the container was
+replaced.
+
+Still not run: the ledger tests of the suite with these changes, the audit on these accounts,
+a wave of 8 full Batches, and a review that tops up three layers at once.

@@ -4,6 +4,7 @@ from __future__ import annotations
 import logging
 
 from collections import defaultdict
+from concurrent.futures import ThreadPoolExecutor
 from decimal import Decimal
 from typing import Any, Dict, List, Mapping, Optional, Set
 
@@ -173,80 +174,110 @@ def run(
 
 
 def fund(pending: Mapping[str, List[dict]], summary: Dict[str, Any], now: int) -> Dict[str, Any]:
-    """Create the escrows of allocation rows already written as 'pending', layer by layer.
+    """Create the escrows of allocation rows already written as 'pending'.
 
     `pending` maps the keystore name of a layer account to its rows. Each row carries the memo
     of its escrow in `_memo`. A layer pays only from its own share of the pool: rows it cannot
     fund are marked failed, and nothing is taken from another layer.
+
+    The layers are separate accounts with their own sequence numbers, so they work at the same
+    time (LAYERS_PARALLEL=0 puts them back one after the other). Each one holds its own lock
+    and writes only its own rows; the summary is put together here, once all are done.
     """
     settings = get_settings()
     ks = KeyStore()
     issuer = ks.meta("issuer")
     vault_id = ks.meta("vault_id") or None
-    for account, rows in pending.items():
-        layer_wallet = ks.wallet(account)
-        with db.advisory_lock(f"layer:{layer_wallet.address}"):
-            available = pool.position(layer_wallet.address, issuer, vault_id)
-            budget = available.in_vault if vault_id else available.loose
-            slots = xc.reserve_capacity(layer_wallet.address)  # each open escrow locks XRP reserve
-            fundable, unfunded = [], []
-            for row in rows:  # registry order; stop when the layer's pool share or reserve runs out
-                if len(fundable) >= slots:
-                    row["_why"] = "insufficient_xrp_reserve"
-                    unfunded.append(row)
-                elif row["amount"] <= budget:
-                    budget -= row["amount"]
-                    fundable.append(row)
-                else:
-                    row["_why"] = "insufficient_pool"
-                    unfunded.append(row)
-            specs = [esc.EscrowSpec(r["destination"], r["amount"], r["condition"], r["cancel_after"], r["_memo"],
-                                    window=int(r["cancel_after"]) - now)
-                     for r in fundable]
-            try:
-                results = batch.fund_and_create(layer_wallet, issuer, specs, vault_id, settings.batch_mode)
-            except Exception:
-                # Outcome unknown (timeout, node error). The rows stay 'pending' and the keeper's
-                # resolve_pending() settles each one from the ledger; nothing is guessed here.
-                log.exception("layer %s: escrow creation interrupted", account)
-                summary["layers"][account] = {"escrows": 0, "unfunded": len(unfunded), "interrupted": len(fundable)}
-                summary["failed"] += len(unfunded)
-                with db.connect() as conn:
-                    for row in unfunded:
-                        conn.execute("UPDATE allocations SET state = 'failed', failure_reason = %s, "
-                                     "updated_at = now() WHERE id = %s", (row["_why"], row["id"]))
-                continue
-        with db.connect() as conn:
-            for row, res in zip(fundable, results):
-                if res["ok"]:
-                    conn.execute(
-                        "UPDATE allocations SET state = 'open', escrow_sequence = %s, create_hash = %s, "
-                        "cancel_after = %s, updated_at = now() WHERE id = %s",
-                        (res["sequence"], res["batch_hash"] or res["hash"],
-                         res.get("cancel_after") or row["cancel_after"], row["id"]),
-                    )
-                    conn.execute(
-                        "INSERT INTO notifications (audience, kind, body, tx_hash) VALUES (%s, %s, %s, %s)",
-                        (f"household:{row['household_id']}", "aid_waiting",
-                         f"{row['amount']} RLUSD from {row['layer']} is waiting for you"
-                         + (" (the difference with the aid you already hold from another disaster)"
-                            if row.get("_overlap") else "") + row.get("_note", ""),
-                         res["batch_hash"] or res["hash"]),
-                    )
-                    summary["created"] += 1
-                else:
-                    conn.execute(
-                        "UPDATE allocations SET state = 'failed', failure_reason = 'ledger_refused', "
-                        "updated_at = now() WHERE id = %s", (row["id"],))
-                    summary["failed"] += 1
-            for row in unfunded:
-                conn.execute(
-                    "UPDATE allocations SET state = 'failed', failure_reason = %s, "
-                    "updated_at = now() WHERE id = %s", (row["_why"], row["id"]))
-                summary["failed"] += 1
-        summary["layers"][account] = {"escrows": sum(1 for r in results if r["ok"]),
-                                      "unfunded": len(unfunded)}
+    jobs = [(account, rows, ks.wallet(account)) for account, rows in pending.items()]
+
+    def work(job):
+        account, rows, wallet = job
+        try:
+            return _fund_layer(account, rows, wallet, issuer, vault_id, settings.batch_mode, now)
+        except Exception:
+            # A layer that could not even read its position (node or database out of reach) must
+            # not stop the others, nor the run. Its rows stay 'pending' and the keeper's
+            # resolve_pending() settles each one from the ledger.
+            log.exception("layer %s: escrow creation interrupted before it started", account)
+            return {"created": 0, "failed": 0, "layer": {"escrows": 0, "unfunded": 0, "interrupted": len(rows)}}
+
+    if settings.layers_parallel and len(jobs) > 1:
+        with ThreadPoolExecutor(max_workers=len(jobs), thread_name_prefix="layer") as workers:
+            futures = [workers.submit(work, job) for job in jobs]
+        outcomes = [f.result() for f in futures]  # every layer has finished
+    else:
+        outcomes = [work(job) for job in jobs]
+    for (account, _, _), outcome in zip(jobs, outcomes):
+        summary["created"] += outcome["created"]
+        summary["failed"] += outcome["failed"]
+        summary["layers"][account] = outcome["layer"]
     return summary
+
+
+def _fund_layer(account: str, rows: List[dict], layer_wallet: Any, issuer: str, vault_id: Optional[str],
+                batch_mode: str, now: int) -> Dict[str, Any]:
+    """One layer's escrows. Returns {'created', 'failed', 'layer'}: its counts and its line of the summary."""
+    created = failed = 0
+    with db.advisory_lock(f"layer:{layer_wallet.address}"):
+        available = pool.position(layer_wallet.address, issuer, vault_id)
+        budget = available.in_vault if vault_id else available.loose
+        slots = xc.reserve_capacity(layer_wallet.address)  # each open escrow locks XRP reserve
+        fundable, unfunded = [], []
+        for row in rows:  # registry order; stop when the layer's pool share or reserve runs out
+            if len(fundable) >= slots:
+                row["_why"] = "insufficient_xrp_reserve"
+                unfunded.append(row)
+            elif row["amount"] <= budget:
+                budget -= row["amount"]
+                fundable.append(row)
+            else:
+                row["_why"] = "insufficient_pool"
+                unfunded.append(row)
+        specs = [esc.EscrowSpec(r["destination"], r["amount"], r["condition"], r["cancel_after"], r["_memo"],
+                                window=int(r["cancel_after"]) - now)
+                 for r in fundable]
+        try:
+            results = batch.fund_and_create(layer_wallet, issuer, specs, vault_id, batch_mode)
+        except Exception:
+            # Outcome unknown (timeout, node error). The rows stay 'pending' and the keeper's
+            # resolve_pending() settles each one from the ledger; nothing is guessed here.
+            log.exception("layer %s: escrow creation interrupted", account)
+            with db.connect() as conn:
+                for row in unfunded:
+                    conn.execute("UPDATE allocations SET state = 'failed', failure_reason = %s, "
+                                 "updated_at = now() WHERE id = %s", (row["_why"], row["id"]))
+            return {"created": 0, "failed": len(unfunded),
+                    "layer": {"escrows": 0, "unfunded": len(unfunded), "interrupted": len(fundable)}}
+    with db.connect() as conn:
+        for row, res in zip(fundable, results):
+            if res["ok"]:
+                conn.execute(
+                    "UPDATE allocations SET state = 'open', escrow_sequence = %s, create_hash = %s, "
+                    "cancel_after = %s, updated_at = now() WHERE id = %s",
+                    (res["sequence"], res["batch_hash"] or res["hash"],
+                     res.get("cancel_after") or row["cancel_after"], row["id"]),
+                )
+                conn.execute(
+                    "INSERT INTO notifications (audience, kind, body, tx_hash) VALUES (%s, %s, %s, %s)",
+                    (f"household:{row['household_id']}", "aid_waiting",
+                     f"{row['amount']} RLUSD from {row['layer']} is waiting for you"
+                     + (" (the difference with the aid you already hold from another disaster)"
+                        if row.get("_overlap") else "") + row.get("_note", ""),
+                     res["batch_hash"] or res["hash"]),
+                )
+                created += 1
+            else:
+                conn.execute(
+                    "UPDATE allocations SET state = 'failed', failure_reason = 'ledger_refused', "
+                    "updated_at = now() WHERE id = %s", (row["id"],))
+                failed += 1
+        for row in unfunded:
+            conn.execute(
+                "UPDATE allocations SET state = 'failed', failure_reason = %s, "
+                "updated_at = now() WHERE id = %s", (row["_why"], row["id"]))
+            failed += 1
+    return {"created": created, "failed": failed,
+            "layer": {"escrows": sum(1 for r in results if r["ok"]), "unfunded": len(unfunded)}}
 
 
 def run_from_attestation(tx_hash: str) -> Dict[str, Any]:

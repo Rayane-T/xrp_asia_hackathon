@@ -36,6 +36,8 @@ class Settings:
     keystore_path: Path
     pool_mode: str  # "vault" or "direct" (fallback without the vault)
     batch_mode: str  # auto | atomic | escrows | off (see app/disburse/batch.py)
+    batch_wave: int  # Batches a layer sends before waiting for the ledger; 1 is one at a time
+    layers_parallel: bool  # the donor layers create their escrows at the same time
     demo_mode: bool
     explorer: str
     registry_salt: str
@@ -67,6 +69,8 @@ def get_settings() -> Settings:
         keystore_path=Path(os.environ.get("KEYSTORE_PATH", ROOT / ".secrets" / "keystore.json")),
         pool_mode=os.environ.get("POOL_MODE", "vault").lower(),
         batch_mode=os.environ.get("BATCH_MODE", "auto").lower(),
+        batch_wave=int(os.environ.get("BATCH_WAVE") or 1),
+        layers_parallel=(os.environ.get("LAYERS_PARALLEL") or "1") == "1",
         demo_mode=os.environ.get("DEMO_MODE", "0") == "1",
         explorer=os.environ.get("EXPLORER_URL", "https://devnet.xrpl.org"),
         registry_salt=os.environ.get("REGISTRY_SALT", ""),

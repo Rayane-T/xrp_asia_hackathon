@@ -39,6 +39,10 @@ services:
       REGISTRY_SALT: ${REGISTRY_SALT}
       POOL_MODE: ${POOL_MODE:-vault}
       BATCH_MODE: ${BATCH_MODE:-auto}
+      # Speed of escrow creation: Batches a layer sends before waiting (1 is one at a time, 8 at most),
+      # and the donor layers at the same time (0 puts them one after the other).
+      BATCH_WAVE: ${BATCH_WAVE:-1}
+      LAYERS_PARALLEL: ${LAYERS_PARALLEL:-1}
       DEMO_MODE: ${DEMO_MODE:-0}
       # Optional: lets the hold council's agents debate through Claude. Empty means scripted.
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}

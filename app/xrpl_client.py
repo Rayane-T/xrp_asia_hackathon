@@ -8,18 +8,23 @@ Security-relevant behaviour:
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import re
 import threading
 import time
 from typing import Any, Dict, List, Optional
 
+import httpx
+
 from xrpl.clients import JsonRpcClient
 from xrpl.models.amounts import IssuedCurrencyAmount
 from xrpl.models.requests import AccountInfo, GenericRequest, Ledger, Tx
 from xrpl.models.transactions import Memo, Payment
 from xrpl.models.transactions.transaction import Transaction
+from xrpl.account import get_next_valid_seq_number
 from xrpl.transaction import XRPLReliableSubmissionException, autofill, multisign, sign, submit_and_wait
+from xrpl.transaction import submit as _submit_only
 from xrpl.utils import xrp_to_drops
 from xrpl.wallet import Wallet, generate_faucet_wallet
 
@@ -54,10 +59,31 @@ class TxFailed(RuntimeError):
         self.tx_hash = tx_hash
 
 
+CONNECT_RETRIES = 5  # then the error is raised: 0.5 + 1 + 2 + 4 s of waiting in all
+
+
+class _PatientClient(JsonRpcClient):
+    """A node that does not take the connection is asked again, a little later each time.
+
+    Only a connection that was never made is retried (a public node does this to a client that
+    opens many at once): the request did not leave, so asking again cannot send anything twice.
+    A request that left and got no answer is not retried here; its caller decides.
+    """
+
+    async def _request_impl(self, request: Any, **kwargs: Any) -> Any:
+        for attempt in range(CONNECT_RETRIES):
+            try:
+                return await super()._request_impl(request, **kwargs)
+            except (httpx.ConnectTimeout, httpx.ConnectError):
+                if attempt == CONNECT_RETRIES - 1:
+                    raise
+                await asyncio.sleep(0.5 * 2 ** attempt)
+
+
 def client() -> JsonRpcClient:
     global _client
     if _client is None:
-        _client = JsonRpcClient(get_settings().rpc_url)
+        _client = _PatientClient(get_settings().rpc_url)
     return _client
 
 
@@ -135,6 +161,56 @@ def submit_filled(filled: Transaction, wallet: Wallet) -> Dict[str, Any]:
     if code != "tesSUCCESS":
         raise TxFailed(code, result.get("hash", "?"), filled.transaction_type.value)
     return result
+
+
+def next_sequence(address: str) -> int:
+    """The next sequence number this account can use, counting what it already has in flight."""
+    return get_next_valid_seq_number(address, client())
+
+
+def send_filled(filled: Transaction, wallet: Wallet) -> Dict[str, Any]:
+    """Sign and send an autofilled transaction without waiting for its ledger.
+
+    Returns {'hash', 'engine_result', 'last_ledger_sequence'}. The engine result is the node's
+    first opinion only, and is empty when the node did not answer: the caller must settle every transaction it sent with `settle`, and
+    must hold `account_lock` from the first sequence it picked until then.
+    """
+    signed = sign(filled, wallet)
+    try:
+        code = _submit_only(signed, client()).result.get("engine_result", "")
+    except Exception:
+        code = ""  # the node may have it all the same: the caller settles it by its hash like the others
+    return {"hash": signed.get_hash(), "engine_result": code,
+            "last_ledger_sequence": filled.last_ledger_sequence}
+
+
+def settle(sent: List[Dict[str, Any]], timeout: int = 600) -> Dict[str, Optional[str]]:
+    """Wait until each sent transaction is final: hash -> its result code in a validated ledger,
+    or None when the validated ledger passed its LastLedgerSequence without it. A transaction
+    that is None here can never apply, so what it would have done can safely be tried again."""
+    final: Dict[str, Optional[str]] = {}
+    waiting = {item["hash"]: int(item["last_ledger_sequence"]) for item in sent}
+    deadline = time.time() + timeout
+    while waiting:
+        # Read the validated ledger first: a transaction absent from a ledger that is already
+        # past its LastLedgerSequence is absent for good.
+        try:
+            validated = int(request("ledger", ledger_index="validated")["ledger_index"])
+            for tx_hash, last in list(waiting.items()):
+                found = tx_lookup(tx_hash)
+                if found.get("validated"):
+                    final[tx_hash] = found["meta"]["TransactionResult"]
+                    del waiting[tx_hash]
+                elif validated > last:
+                    final[tx_hash] = None
+                    del waiting[tx_hash]
+        except (httpx.HTTPError, RuntimeError):
+            pass  # the node did not answer this time: nothing is concluded, ask again until the deadline
+        if waiting:
+            if time.time() > deadline:
+                raise TimeoutError(f"{len(waiting)} transaction(s) neither validated nor expired in {timeout} s")
+            time.sleep(1)
+    return final
 
 
 def submit_signed(signed: Transaction) -> Dict[str, Any]:
