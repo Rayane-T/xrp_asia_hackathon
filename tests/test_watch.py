@@ -191,3 +191,22 @@ def test_every_replay_tells_the_scene_its_name_and_where_to_look():
 def test_every_hazard_of_the_rules_can_be_played():
     assert set(watch.PLAYS) | {"typhoon"} == set(RULES["hazards"])
     assert watch.decide({"primary": {"A": 60}, "confirm": {"A": 10}}, {}, "flood")[1]["A"].startswith("a warning and rain")
+
+
+def test_a_play_takes_as_followed_only_the_disasters_it_started_itself(monkeypatch):
+    now = int(time.time())
+    monkeypatch.setattr(watch, "running_zones", lambda name, rules: {"JP-27-104": f"TY-SIM-{now - 900}",
+                                                                      "JP-27-107": f"TY-SIM-{now + 5}"})
+    mine = watch._own_run(None)
+    assert mine("typhoon", RULES) == {"JP-27-107": f"TY-SIM-{now + 5}"}   # the earlier play's ward is free again
+    assert watch._own_run(NOBODY) is NOBODY
+
+
+def test_a_play_stops_at_its_next_pause_when_another_is_asked(monkeypatch):
+    monkeypatch.setenv("WELLBIAN_API_URL", "https://wellbian.test")
+    watch.halt()
+    try:
+        checks = watch.play_hazard(RULES, "earthquake", pause=30, attest=recorder([]), running=NOBODY)
+    finally:
+        watch.halt(False)
+    assert len(checks) == 1

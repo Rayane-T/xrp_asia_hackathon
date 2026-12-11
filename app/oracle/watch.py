@@ -71,6 +71,33 @@ def interval(rules: Mapping[str, Any]) -> int:
     return max(asked, int(rules.get("oracle", {}).get("watch", {}).get("min_seconds", 60))) if asked > 0 else 0
 
 
+_halt = threading.Event()
+
+
+def halt(on: bool = True) -> None:
+    """Ask the play in progress to stop at its next pause (on), or let plays run again (off)."""
+    _halt.set() if on else _halt.clear()
+
+
+def _own_run(running: Optional[Callable[[str, Mapping[str, Any]], Mapping[str, str]]]):
+    """What a play takes as already followed: only the disasters it started itself. An earlier
+    play of the same disaster is still open for reviews for an hour, and would otherwise keep
+    its wards, so that a second play showed nothing new. The ledger still knows what each
+    household holds: a ward paid twice receives the difference, not the amount again."""
+    if running is not None:
+        return running
+    since = int(time.time())
+
+    def mine(hazard_name: str, rules: Mapping[str, Any]) -> Dict[str, str]:
+        out = {}
+        for zone, disaster_id in running_zones(hazard_name, rules).items():
+            stamp = disaster_id.rsplit("-", 1)[-1]
+            if stamp.isdigit() and int(stamp) >= since:
+                out[zone] = disaster_id
+        return out
+    return mine
+
+
 def checks() -> List[Dict[str, Any]]:
     return list(_checks)
 
@@ -383,6 +410,7 @@ def simulated_clients(step: Mapping[str, Any], now: float) -> Tuple[httpx.Client
 def play(rules: Mapping[str, Any], pause: float = 6.0, attest: Optional[Attest] = None,
          running: Optional[Callable[[str, Mapping[str, Any]], Mapping[str, str]]] = None) -> List[Dict[str, Any]]:
     """Play the approaching typhoon: one reading per step, the real path at the last one."""
+    running = _own_run(running)
     out = []
     for number, step in enumerate(STEPS, 1):
         now = time.time()
@@ -394,7 +422,8 @@ def play(rules: Mapping[str, Any], pause: float = 6.0, attest: Optional[Attest] 
             client.close()
             official_client.close()
         if number < len(STEPS):
-            time.sleep(pause)
+            if _halt.wait(pause):   # another play was asked: this one stops between two readings
+                break
     return out
 
 
@@ -405,6 +434,7 @@ def replay_jebi(rules: Mapping[str, Any], pause: float = 6.0, attest: Optional[A
     of Kansai airport, the clock set to that report's time. The official signal is the latest
     analysis of the agency's best track at that time; the wind is the airport's, served in
     wellbian's shape. Staleness is judged at the time of the reading, as it would have been."""
+    running = _own_run(running)
     track, reports = besttrack.jebi()
     known = besttrack.feed(track)
     out, top = [], 0.0
@@ -421,7 +451,8 @@ def replay_jebi(rules: Mapping[str, Any], pause: float = 6.0, attest: Optional[A
         check["replayed"], check["at"] = at, int(time.time())  # shown at the time it was played
         out.append(check)
         if number < len(reports):
-            time.sleep(pause)
+            if _halt.wait(pause):   # another play was asked: this one stops between two readings
+                break
     return out
 
 
@@ -543,6 +574,7 @@ def play_hazard(rules: Mapping[str, Any], hazard_name: str, pause: float = 6.0, 
                 rise: Optional[Rise] = None) -> List[Dict[str, Any]]:
     """Replay a real earthquake, flood or heatwave through the watch: one reading per step, and
     the real path as soon as both signals agree. The typhoon has its own (play, replay_jebi)."""
+    running = _own_run(running)
     steps = PLAYS[hazard_name]
     if "places" in steps[0]:
         rules = replay_rules(rules, [name for name in steps[0]["places"] if name.islower()])
@@ -565,7 +597,8 @@ def play_hazard(rules: Mapping[str, Any], hazard_name: str, pause: float = 6.0, 
                 if official_client is not None:
                     official_client.close()
             if number < len(steps):
-                time.sleep(pause)
+                if _halt.wait(pause):   # another play was asked: this one stops between two readings
+                    break
     finally:
         if hazard_name == "flood":
             if token is None:

@@ -1,7 +1,7 @@
 {% import "_macros.html" as m %}
 {% set L = ledger %}
 {% for id, status in jobs.items()|reverse %}{% if loop.index <= 1 %}<p class="msg">{{ id }}: {{ status }}</p>{% endif %}{% endfor %}
-{% if refused %}<p class="msg">The {{ playing or "watch" }} play is still running: {{ refused }} was not started. Click it again when the ledger track has finished.</p>
+{% if refused %}<p class="msg">Switching to {{ refused }}: the {{ playing or "current" }} play stops after the reading in progress. If that reading is writing to the ledger, this takes until it is done.</p>
 {% elif playing %}<p class="msg">Playing: {{ playing }}. Each reading is a few seconds apart; the last one waits for the ledger.</p>{% endif %}
 <div class="live">
 <section class="scene hz-{{ hazard or 'none' }}">
