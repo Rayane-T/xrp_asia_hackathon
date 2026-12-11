@@ -29,7 +29,7 @@ Each agent owns one independent source and turns it into a 0 to 100 sub-score pe
 | Hazard | Measure | Instruments (primary and confirmation) | Reports |
 | --- | --- | --- | --- |
 | Typhoon | maximum sustained wind (m/s) | primary: the official bulletin of the country's agency (Japan: JMA), the wind it gives the ward. Confirmation: wellbian, the wind measured now. Both needed, see section 10 | field reports read by a language model |
-| Flood | rain in 24 h (mm) | none yet: no 24-hour total in what was read of the API | same |
+| Flood | rain in 24 h (mm) | wellbian, with a subscription token: the rain its consensus added up over one day (the wetter of the day in progress and the day before), confirmed by the airport station's reports of precipitation | same |
 | Heatwave | WBGT (°C) | wellbian: estimate from temperature and humidity, consensus and station | same |
 
 The typhoon's scale follows the classes of the Japan Meteorological Agency: a ward is paid from
@@ -557,8 +557,17 @@ None of these is decided, and none was decided here.
 11. **Free tier and licence.** The free values may be displayed but not presented as
     settlement-grade, and payouts here are a settlement. A real deployment needs the paid access,
     which is bought with XRP on Mainnet, where this code refuses to run.
-12. **Flood.** The consensus gives rain now and the station record only says whether it rained.
-    A 24-hour total needs the paid history, whose format was not available to read.
+12. **Flood.** Read since 11 December 2026 as the rain of one station-local day, in mm: the
+    wetter of the day in progress (`todayAccumulated.precip` of `/api/v1/sub/live`) and the day
+    before (`precipSum` of `/api/v1/sub/history`), confirmed by the airport station, whose record
+    has no amount and only counts the reports that saw precipitation (`rain_reports` in
+    `rules.yaml`). It is not the last 24 hours: the two days are never added, so a storm that
+    straddles midnight is undercounted and no day is invented. The amount comes mostly from
+    weather models. The free consensus gives only the rain now, and its licence forbids adding
+    its answers up, so without a token the flood is not read. Both answers were read for Osaka
+    on 11 December 2026, a dry day (2.7 mm the day before). Not yet seen with real rain: on that
+    day wellbian's own verdict on rain was `single_source`, not `verified`, and rain today that
+    is not `verified` is not read. Whether heavy rain in Osaka gets `verified` is not known.
 13. **Continuous monitoring.** A person presses "Read the instruments now". Nothing watches the
     provider on its own.
 
@@ -611,8 +620,9 @@ before decision 122. A typhoon attested from real readings has not been seen eit
 
 - The five wards of Osaka share one instrument reading. A provider with a point per ward, or
   the tide gauges of the bay, would tell them apart before the ground reports do.
-- The flood has no instrument: the provider's free answers carry rain now, not a 24-hour total.
-  The surge itself (sea level) is not a measure the provider has.
+- The flood is read as the rain of one calendar day, not of the last 24 hours: wellbian's
+  subscription serves daily totals, and hourly ones only as a separate product. The surge itself
+  (sea level) is not a measure the provider has, and KWeather's rain gauges per ward cover Korea only.
 - The walkthrough page plays one disaster at a time. The overlap rule is shown on the dashboard
   and by `scripts/demo_flow.py`, not there.
 - Decision 122 looks at each donor separately. A household that holds aid from one donor only

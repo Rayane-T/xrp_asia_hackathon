@@ -22,7 +22,9 @@ hazards:                        # one entry per hazard; adding a hazard is a cha
     label: Flood
     prefix: FL
     measure: rain in 24 hours (mm)
-    sources: {primary: wellbian, confirm: wellbian, reports: field_reports}
+    sources: {primary: wellbian_day_rain, confirm: wellbian_station, reports: field_reports}
+    instrument: rain             # read as the rain of one day: the wetter of the day in progress and the day before.
+                                 # Needs a wellbian subscription token, see app/oracle/sources.py
     weights: {primary: 0.45, confirm: 0.35, reports: 0.20}
     scale: [[100, 20], [150, 40], [250, 60], [400, 80], [600, 100]]
     levels:
@@ -54,6 +56,7 @@ oracle:
     min_seconds: 60             # never faster than this: wellbian's free tier allows 120 calls an hour
   instruments:                  # wellbian serves cities, each tied to one airport station. A zone is read
     max_age_minutes: 45         # only if it is listed here; a consensus older than this is not "now" and is not read
+    rain_reports: 2             # flood: station reports of precipitation it takes to confirm the day's rain
     zones:                      # at: latitude and longitude of the ward office, to place the ward in a bulletin
       JP-27-104: {city: osaka, station: RJBB, at: [34.683, 135.452]}   # the five wards on Osaka Bay are read as Osaka,
       JP-27-107: {city: osaka, station: RJBB, at: [34.656, 135.461]}   # whose station is Kansai International, on the bay

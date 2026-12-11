@@ -143,7 +143,7 @@ def test_live_reading_route_validates_its_input_and_exists_only_in_demo_mode(cli
     _demo(monkeypatch, False)
     assert client.post("/live/disaster", data={"hazard": "typhoon", "zone_JP-13-108": "1"}).status_code == 404
     _demo(monkeypatch, True)
-    assert client.post("/live/disaster", data={"hazard": "flood", "zone_JP-13-108": "1"}).status_code == 422
+    assert client.post("/live/disaster", data={"hazard": "heatwave", "zone_JP-23-111": "1"}).status_code == 422
     assert client.post("/live/disaster", data={"hazard": "meteor", "zone_JP-13-108": "1"}).status_code == 422
     assert client.post("/live/disaster", data={"hazard": "typhoon"}).status_code == 422
     assert client.post("/live/disaster", data={"hazard": "typhoon", "zone_JP-23-111": "1"}).status_code == 422  # not covered

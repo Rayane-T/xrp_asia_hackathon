@@ -46,7 +46,8 @@ def read(hazard, zones, wellbian, bulletin=None, now=NOW):
 
 
 def provider(wind=4.2, temp=8.1, humi=82, wind_max=8.7, tmax=15, humidity_mean=89.6, calls=None, status=200,
-             verdict="verified"):
+             verdict="verified", rain_today=0, rain_reports=0, rain_before=0, rain_verdict="single_source",
+             history=200):
     def answer(request: httpx.Request) -> httpx.Response:
         if calls is not None:
             calls.append((request.url.path, dict(request.url.params), request.headers))
@@ -63,17 +64,24 @@ def provider(wind=4.2, temp=8.1, humi=82, wind_max=8.7, tmax=15, humidity_mean=8
                 "subscription": {"city": "tokyo", "from": "2026-12-09", "to": "2027-06-30"},
                 "index": {"runId": "run_RUVSx4Esfu", "nSources": 11, "confidence": "high",
                           "values": {"temp": temp, "humi": humi, "wind": wind, "precip": 0}},
-                "verdictOracle": {"verdict": verdict, "settlementEligible": verdict == "verified"},
-                "todayAccumulated": {"date": "2026-12-10", "precip": 0, "wind": 3.7}})
+                "verdictOracle": {"verdict": verdict, "settlementEligible": verdict == "verified",
+                                  "byMetricVerdict": {"temp": "verified", "wind": "verified", "rain": rain_verdict}},
+                "todayAccumulated": {"date": "2026-12-10", "precip": rain_today, "wind": 3.7}})
+        if path == "/api/v1/sub/history":  # as served on 11 December 2026: `to` stops at the day before today
+            if history != 200:
+                return httpx.Response(history, json={"error": "no"})
+            return httpx.Response(200, json={"from": "2026-12-09", "to": "2026-12-09", "timezone": "Asia/Tokyo", "rows": [
+                {"date": "2026-12-09", "hours": 24, "precipSum": rain_before, "windMax": 6.8, "nPoints": 24}]})
         if path == "/api/v1/agent/oracle":
             return httpx.Response(200, json={"index": {"humi": humi, "precip": 0, "temp": temp, "wind": wind},
                                              "wdi": 43, "tdi": 47.6, "rain": False, "verdict": "verified",
                                              "credits": {"left": 99}})
         if path in ("/api/v1/station/RJTT", "/api/v1/station/RJBB"):
             return httpx.Response(200, json={"station": {"icao": path[-4:]}, "stationToday": "2026-12-10"})
-        if path in ("/api/v1/station/RJTT/2026-12-10", "/api/v1/station/RJBB/2026-12-10"):
-            return httpx.Response(200, json={"date": "2026-12-10", "revision": "08850459a5a5aa84", "values": {
+        if path[:-10] in ("/api/v1/station/RJTT/", "/api/v1/station/RJBB/") and path[-10:] in ("2026-12-09", "2026-12-10"):
+            return httpx.Response(200, json={"date": path[-10:], "revision": "08850459a5a5aa84", "values": {
                 "tmax": tmax, "humidityMean": humidity_mean, "windMean": 6.3, "windMax": wind_max,
+                "precipObservedCount": rain_reports, "nObservations": 30,
                 "units": {"temperature": "°C", "wind": "m/s", "humidity": "%"}}})
         return httpx.Response(404, json={"error": "unknown"})
     return httpx.Client(base_url="https://wellbian.test", transport=httpx.MockTransport(answer))
@@ -95,15 +103,78 @@ def test_wellbian_is_the_only_provider_and_is_silent_until_configured(monkeypatc
 
 def test_it_reads_only_the_hazards_and_zones_the_rules_declare():
     assert sources.measure_of("typhoon", RULES) == "wind" and sources.measure_of("heatwave", RULES) == "wbgt"
-    assert sources.measure_of("flood", RULES) == "" and sources.measure_of("meteor", RULES) == ""
+    assert sources.measure_of("flood", RULES) == "rain" and sources.measure_of("meteor", RULES) == ""
     assert sources.needs_official("typhoon", RULES) and not sources.needs_official("heatwave", RULES)
     osaka = {"city": "osaka", "station": "RJBB"}
     assert sources.coverage(RULES) == {ZONE: {"city": "tokyo", "station": "RJTT"}, **{z: osaka for z in BAY}}
     assert all(sources.position(z, RULES) for z in BAY + [ZONE]) and sources.position(NOT_COVERED, RULES) is None
     with pytest.raises(sources.SourceNotReady, match="no measure"):
-        sources.instrument_readings("flood", [ZONE], RULES, provider())
+        sources.instrument_readings("meteor", [ZONE], {**RULES, "hazards": {**RULES["hazards"], "meteor": {}}}, provider())
     with pytest.raises(sources.SourceNotReady, match="covers none"):
         sources.instrument_readings("typhoon", [NOT_COVERED], RULES, provider())
+
+
+# ---------------------------------------------------------------- the rain of the day (flood)
+def test_a_flood_is_read_as_the_rain_of_the_day_confirmed_by_the_station(monkeypatch):
+    monkeypatch.setenv("WELLBIAN_API_KEY", "wdm_sub_abc")
+    calls = []
+    out = read("flood", BAY, provider(rain_today=325, rain_reports=21, rain_verdict="verified", calls=calls))
+    readings, basis = out["readings"], out["basis"]
+    assert readings["primary"] == readings["confirm"] == {z: 70.0 for z in BAY}   # 325 mm: halfway between 250 (60) and 400 (80)
+    assert basis["primary"]["measure"] == "rain" and basis["primary"]["values"] == {z: 325.0 for z in BAY}
+    assert basis["confirm"]["reports"] == {z: 21 for z in BAY}
+    assert basis["confirm"]["records"][BAY[0]] == "RJBB 2026-12-10 08850459a5a5aa84"
+    assert out["detail"][BAY[0]] == {"consensus": 325.0, "station": 325.0, "reports": 21} and out["notes"] == []
+    # one consensus and one station record for the five wards, the record of the day the consensus added up
+    assert [path for path, _, _ in calls] == ["/api/v1/sub/live", "/api/v1/sub/history", "/api/v1/station/RJBB/2026-12-10"]
+    assert calls[1][1] == {"city": "osaka", "from": "2026-12-09", "to": "2026-12-09", "tz": "station"}
+    assert basis["primary"]["runs"][BAY[0]] == "osaka run_RUVSx4Esfu 2026-12-10T01:01:02.360Z, rain of 2026-12-10"
+
+
+def test_a_storm_of_the_day_before_is_still_read_the_morning_after(monkeypatch):
+    monkeypatch.setenv("WELLBIAN_API_KEY", "wdm_sub_abc")
+    out = read("flood", [ZONE], provider(rain_today=12, rain_before=325, rain_reports=21, rain_verdict="verified"))
+    assert out["readings"] == {"primary": {ZONE: 70.0}, "confirm": {ZONE: 70.0}}   # the wetter day, never the sum
+    assert out["basis"]["confirm"]["records"][ZONE] == "RJTT 2026-12-09 08850459a5a5aa84"   # the station's record of that day
+    assert out["basis"]["primary"]["runs"][ZONE].endswith("rain of 2026-12-09")
+    # a dry today needs no voucher: the day before is read whatever the verdict on today's rain
+    dry_today = read("flood", [ZONE], provider(rain_before=325, rain_reports=21))
+    assert dry_today["readings"]["primary"] == {ZONE: 70.0}
+    # the history does not answer: the day in progress is read alone, and the note says so
+    alone = read("flood", [ZONE], provider(rain_today=325, rain_before=600, rain_reports=21, rain_verdict="verified", history=402))
+    assert alone["readings"]["primary"] == {ZONE: 70.0} and "day before 2026-12-10 could not be read" in alone["notes"][0]
+
+
+def test_a_station_that_saw_no_rain_contradicts_the_consensus(monkeypatch):
+    monkeypatch.setenv("WELLBIAN_API_KEY", "wdm_sub_abc")
+    out = read("flood", [ZONE], provider(rain_today=325, rain_reports=1, rain_verdict="verified"))
+    assert out["readings"] == {"primary": {ZONE: 70.0}, "confirm": {ZONE: 0.0}}   # too far apart to be fused: no payout
+    assert out["basis"]["confirm"]["values"] == {ZONE: 0.0} and out["basis"]["confirm"]["reports"] == {ZONE: 1}
+    assert out["notes"] == ["station RJTT saw precipitation in 1 of its reports on 2026-12-10: it does not confirm "
+                            "the rain of tokyo"]
+    dry = read("flood", [ZONE], provider())["readings"]
+    assert dry == {"primary": {ZONE: 0.0}, "confirm": {ZONE: 0.0}}   # a dry day is a reading, not an abstention
+
+
+def test_rain_the_provider_does_not_vouch_for_is_an_abstention(monkeypatch):
+    monkeypatch.setenv("WELLBIAN_API_KEY", "wdm_sub_abc")
+    for doubt in ({"verdict": "mixed", "rain_verdict": "verified"}, {"rain_verdict": "single_source"}):
+        calls = []
+        out = read("flood", [ZONE], provider(rain_today=325, rain_before=600, rain_reports=21, calls=calls, **doubt))
+        assert out["readings"] == {} and out["detail"][ZONE] == {"reports": 21}   # the station has no amount of its own
+        assert out["notes"] == ["wellbian has no verified consensus for tokyo"]
+        assert "/api/v1/sub/history" not in [path for path, _, _ in calls]
+    stale = read("flood", [ZONE], provider(rain_today=325, rain_reports=21, rain_verdict="verified"), now=NOW + 3600)
+    assert stale["readings"] == {} and "not read" in stale["notes"][0]
+
+
+@pytest.mark.parametrize("key", ["", "wdm_key_abc"])
+def test_the_rain_of_the_day_is_read_only_with_a_subscription_token(monkeypatch, key):
+    monkeypatch.setenv("WELLBIAN_API_KEY", key)
+    calls = []
+    with pytest.raises(sources.SourceNotReady, match="subscription token"):
+        read("flood", [ZONE], provider(rain_today=325, rain_reports=21, calls=calls))
+    assert calls == []   # the free consensus is not asked: its answers may not be added up
 
 
 # ---------------------------------------------------------------- wellbian's two products (heatwave)
