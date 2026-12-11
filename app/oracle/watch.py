@@ -428,7 +428,7 @@ def replay_jebi(rules: Mapping[str, Any], pause: float = 6.0, attest: Optional[A
 # ---------------------------------------------------------------- the other hazards: replays of real disasters
 # Each is a disaster its country remembers, read where it reached a registered ward, with the
 # figures two sources published: the weather service or a reanalysis, and the airport station. The clock of a reading is today's; its label gives the real date and hour.
-# Sources of the figures: docs/NOTE.md, section 21.
+# Sources of the figures: docs/DECISIONS.md, section 21.
 OSAKA_WARDS = ("2710400", "2710700", "2710800", "2711300", "2712500")   # the agency's codes of the five wards on the bay
 KOTO = "1310800"
 TOHOKU = {"cod": "+38.1+142.9-24000/", "mag": "9.0", "maxi": "7", "intensity": {"13": {KOTO: "5+"}, "27": {c: "3" for c in OSAKA_WARDS}},
