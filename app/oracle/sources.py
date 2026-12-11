@@ -302,7 +302,40 @@ def _rain_gate(measured: Mapping[str, Any], rules: Mapping[str, Any], official_c
 
 def evidence(hazard: str, zones: Iterable[str], rules: Mapping[str, Any],
              client: Optional[httpx.Client] = None, official_client: Optional[httpx.Client] = None,
-             now: Optional[float] = None, official_feed: Optional[official.Feed] = None) -> Dict[str, Any]:
+             now: Optional[float] = None, official_feed: Optional[official.Feed] = None,
+             gdacs_client: Optional[httpx.Client] = None) -> Dict[str, Any]:
+    """Read the outside sources now for these zones, then ask GDACS whether it lists the same
+    disaster (app/oracle/gdacs.py). What GDACS says is evidence and nothing more: it is signed
+    with the first reading there is ('gdacs' in that role's basis) and returned under
+    'corroboration', and it changes no reading. When it cannot be read, a note says so.
+
+    gdacs_client: a transport for GDACS, given by the tests. A replay of the past (official_feed)
+    and a reading made through transports of the caller's own (the simulated typhoon of the
+    watch) do not ask it: GDACS is asked about what is really happening now."""
+    now = time.time() if now is None else float(now)
+    out = _evidence(hazard, zones, rules, client, official_client, now, official_feed)
+    simulated = gdacs_client is None and (client is not None or official_client is not None)
+    if official_feed is not None or simulated or not out["readings"]:
+        return out   # an invented typhoon or a test is not something GDACS can have listed
+    from app.oracle import gdacs  # local import: kept apart from the sources that decide
+    places = {zone: at for zone in sorted(set(zones)) if (at := position(zone, rules)) is not None}
+    try:
+        found = gdacs.corroborate(hazard, places, rules, now, gdacs_client)
+    except gdacs.NotRead as exc:
+        out["notes"].append(f"corroboration: {exc}; the readings stand without it")
+        return out
+    if found is not None:
+        out["corroboration"] = found
+        role = "primary" if "primary" in out["basis"] else sorted(out["basis"])[0]
+        out["basis"][role]["gdacs"] = {"asked": found["asked"], "events": found["events"]}
+        for zone, ids in found["zones"].items():
+            out["detail"].setdefault(zone, {})["gdacs"] = ", ".join(ids)
+    return out
+
+
+def _evidence(hazard: str, zones: Iterable[str], rules: Mapping[str, Any],
+              client: Optional[httpx.Client] = None, official_client: Optional[httpx.Client] = None,
+              now: Optional[float] = None, official_feed: Optional[official.Feed] = None) -> Dict[str, Any]:
     """Read the outside sources now for these zones.
 
     Returns {'readings', 'basis', 'notes', 'detail', 'at'}: the sub-scores of the two roles, for

@@ -995,3 +995,17 @@ Not run: a reading with a warning really in force, the special warning, and the 
 heat stroke alert is published from late April to October only and could not be read in
 December, and the Korean agency's heat wave warning (through KWeather) needs Korean zones in
 the registry.
+
+## 17. GDACS as evidence beside every reading (11 December 2026)
+
+| # | Decision | Why | Instead of |
+|---|---|---|---|
+| 174 | Every live reading of an earthquake, a typhoon or a flood asks GDACS (United Nations and European Commission) whether it lists the same disaster near the zones (`app/oracle/gdacs.py`, `oracle.corroboration`). What it answers, its alert level included, is signed with the first reading (`gdacs` in that role's basis) and so enters the evidence hash of the attestation | An auditor can check that the disaster paid for is one the world's alert system also recorded | Trusting the two signals with no outside trace |
+| 175 | GDACS never decides. A reading is the same with it, without it, and when it does not answer (a note says so). Decided by the project owner | Read on the feed itself: it published the Kumamoto earthquake 40 minutes after it, its earthquakes come from the USGS (source NEIC) which the second agent already reads, and it has no heatwave | A payment that waits for GDACS: late for an earthquake, days late for a flood, never for a heatwave |
+| 176 | A replay, a simulated typhoon and the tests do not ask it (`GDACS_URL` empty switches it off) | GDACS is asked about what is really happening now | An invented typhoon recorded as "not listed by GDACS" |
+
+### What was run
+
+The feed was read in a browser on 11 December 2026 for the three event types; the Kumamoto
+earthquake as served is a fixture of `tests/test_gdacs.py` (7 tests). Not run: a live reading
+from the application that reaches GDACS, and an attestation whose evidence carries it.

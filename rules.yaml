@@ -70,6 +70,10 @@ oracle:
   watch:                        # the automatic watch, see app/oracle/watch.py. It runs when WATCH_EVERY_SECONDS is set
     hazard: typhoon
     min_seconds: 60             # never faster than this: wellbian's free tier allows 120 calls an hour
+  corroboration:                # a third party's word that the disaster is real, see app/oracle/gdacs.py. Evidence
+    source: gdacs               # only: signed with the reading, never a condition of payment. GDACS is late (40
+    days: 3                     # minutes for an earthquake, days for a flood) and has no heatwave
+    hazards: {earthquake: {type: EQ, km: 300}, typhoon: {type: TC, km: 800}, flood: {type: FL, km: 500}}
   warnings:                     # flood: the agency's heavy rain warning for the municipality, see app/oracle/official.py.
     JP:                         # The rain measured pays only where a warning is in force. Osaka is one area for the
       source: jma               # agency, whatever the ward; Tokyo's wards each have their own
