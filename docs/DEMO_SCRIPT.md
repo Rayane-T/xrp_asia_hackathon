@@ -63,7 +63,7 @@ dashboard have run on a local node. **Say exactly that, no more.**
 | 3:30 | **Cut here** for the video. Resume on **Donor: Ngo** when the countdown of the first escrows is at about 10 seconds | (live: take a question) |
 | 3:35 | **Donor: Ngo**: the countdown reaches zero, the unclaimed escrows turn to "expired" one after the other, each with its cancel transaction, and "available" goes back up | "The NGO's window closes, live. From this second these escrows can no longer be paid to anyone. They do not come back by themselves: someone has to send the cancel transaction, and anyone may. Our keeper sends it within seconds, the ledger refunds the NGO and nobody else, and the money is back in the vault for the next disaster." |
 | 4:00 | Terminal: `python scripts/audit.py --export`, then `python scripts/audit.py`. Result: no finding | "Anyone can re-check all of it from a public node, with the public rules and no access to us: every escrow, its attestation, its tier, its amount, its expiry, and that no household was paid twice across the two disasters." |
-| 4:20 | Back on the Coordinator page | "Typhoon relief on the XRP Ledger: aid locked for each household in minutes, layered donors, paid once, and what is not claimed goes back to the donor that gave it." |
+| 4:20 | Back on the Coordinator page | "Iris, disaster relief on the XRP Ledger: aid locked for each household in minutes, layered donors, paid once, and what is not claimed goes back to the donor that gave it." |
 
 ## If there is time, or for questions
 
@@ -74,9 +74,7 @@ dashboard have run on a local node. **Say exactly that, no more.**
   real transactions on the ledger. On a donor's page, "Add funds to the pool" does the same for
   an institutional donor.
 - **The attacks on the oracle.** Scenario "Only the reports source sees damage": one agent
-  alone never triggers a payout, there is not even a proposal. The walkthrough page
-  (`demo/index.html`, a browser simulation, no ledger) also plays a coordinator who inflates the
-  scores: every agent recomputes, every agent refuses.
+  alone never triggers a payout, there is not even a proposal.
 - **Fraud after payout.** On the Coordinator page, "Scan paid wallets on the ledger" flags a
   wallet that several paid households forward to. Freeze and clawback need a human
   confirmation and take back only what was traced.

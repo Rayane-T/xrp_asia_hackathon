@@ -171,14 +171,11 @@ sh scripts/devnet_check.sh             # confirm the vault, batch and escrow beh
 .venv/bin/python -m pytest -q          # more than 330 tests, including the attacks that must fail
 ```
 
-Without a node or a server, open `demo/relief-flow.html` (an animated run from the storm to
-the wallet) or `demo/index.html` (an interactive walkthrough) in a browser.
-
 ## Learn more
 
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): the architecture in one page.
 - [docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md): the demo, step by step.
-- [docs/NOTE.md](docs/NOTE.md): assumptions, threat model, every design decision and what a
-  real deployment needs.
+- [docs/NOTE.md](docs/NOTE.md): assumptions, threat model and what a real deployment needs.
+- [docs/DECISIONS.md](docs/DECISIONS.md): every design decision, in order, with its reason.
 
 Licensed under the terms of [LICENSE](LICENSE).

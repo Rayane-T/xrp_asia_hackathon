@@ -123,7 +123,6 @@ a public node with no database and no key, the rule on overlapping disasters inc
 | Fraud checks | `app/fraud/` |
 | Dashboard (FastAPI, Postgres) | `app/api/main.py`, `app/web/` |
 | Ledger-only audit | `scripts/audit.py` |
-| Interactive walkthrough (browser simulation) | `demo/index.html` |
 
 ## What is real, what is simulated
 
