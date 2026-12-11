@@ -326,6 +326,8 @@ def _watch_job(mode: str) -> None:
             watch.replay_jebi(rules)
         elif mode == "simulated":
             watch.play(rules)
+        elif mode in watch.PLAYS:
+            watch.play_hazard(rules, mode)
         else:
             watch.tick(rules)
     except Exception:
@@ -350,6 +352,18 @@ def watch_simulate():
     """Play an approaching typhoon through the watch: four readings, the real path at landfall."""
     _demo_only()
     threading.Thread(target=_watch_job, args=("simulated",), daemon=True).start()
+    return RedirectResponse("/coordinator", status_code=303)
+
+
+@app.post("/watch/play/{hazard}")
+def watch_play(hazard: str):
+    """Play an earthquake, a flood or a heatwave through the watch: one signal without the other
+    first, which pays nothing, then both, and the real path."""
+    _demo_only()
+    rules = rules_engine.load_rules(get_settings().rules_path)
+    if hazard not in watch.PLAYS or hazard not in rules["hazards"]:
+        raise HTTPException(status_code=404, detail="no played demonstration for this hazard")
+    threading.Thread(target=_watch_job, args=(hazard,), daemon=True).start()
     return RedirectResponse("/coordinator", status_code=303)
 
 

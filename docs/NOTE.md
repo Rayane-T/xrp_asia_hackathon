@@ -1009,3 +1009,17 @@ the registry.
 The feed was read in a browser on 11 December 2026 for the three event types; the Kumamoto
 earthquake as served is a fixture of `tests/test_gdacs.py` (7 tests). Not run: a live reading
 from the application that reaches GDACS, and an attestation whose evidence carries it.
+
+## 18. The other disasters, played through the watch (11 December 2026)
+
+| # | Decision | Why | Instead of |
+|---|---|---|---|
+| 177 | The dashboard plays an earthquake, a flood and a heatwave through the same watch as the typhoon (`watch.play_hazard`, `POST /watch/play/{hazard}`): the steps before the last show one signal without the other, which pays nothing, and the last one takes the real path (agents, attestation, escrows). Decided by the project owner | The demonstration showed the two signals for the typhoon only, and the challenge names four disasters | The form that sets a level per ward, which shows the payment and not why a signal alone is refused |
+| 178 | The sources are simulated transports that answer in the shapes read from the real services (the agency's list of earthquakes and its warnings, the USGS catalogue, wellbian). Only Osaka is hit: Tokyo stays calm in every play | The code that reads the real services is the code that runs | Readings typed in by hand |
+| 179 | The watch takes the hazard to read as an argument and words its verdicts per hazard (`watch.WORDS`). By itself it still follows the typhoon only (`oracle.watch.hazard`) | One loop, one hazard, as before | A watch that reads four hazards at every turn: four times the calls of the provider's free tier |
+
+### What was run
+
+`tests/test_watch.py`, 4 tests more: each play is attested at its last step only, for the five
+wards of Osaka Bay and not for Tokyo. Not run: the three plays from the dashboard against a
+ledger, so no escrow has been created from a played earthquake, flood or heatwave yet.

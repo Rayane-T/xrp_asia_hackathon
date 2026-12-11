@@ -39,7 +39,7 @@ import os
 import threading
 import time
 from collections import deque
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Deque, Dict, List, Mapping, Optional, Tuple
 
 import httpx
@@ -85,32 +85,78 @@ def running_zones(hazard_name: str, rules: Mapping[str, Any]) -> Dict[str, str]:
     return {r["zone_code"]: r["id"] for r in rows}
 
 
-def decide(readings: Mapping[str, Mapping[str, float]], skip: Mapping[str, str] = {}) -> Tuple[List[str], Dict[str, str]]:
+# What a reading says of a ward, per hazard: no first signal, no second signal, neither reaches the
+# trigger, only the second does, only the first does, both do. And how its two figures are shown.
+WORDS: Dict[str, Dict[str, Any]] = {
+    "typhoon": {"no_primary": "no official reading", "no_confirm": "no current wind reading", "neither": "no typhoon",
+                "confirm_only": "wind without a typhoon bulletin: not paid",
+                "primary_only": "inside the bulletin's storm area, the wind is not there yet: not paid",
+                "go": "typhoon here now"},
+    "earthquake": {"no_primary": "no intensity from the agency", "no_confirm": "no answer from the USGS",
+                   "neither": "no strong earthquake",
+                   "confirm_only": "an earthquake in the catalogue, no strong intensity observed here: not paid",
+                   "primary_only": "intensity reported by the agency, the USGS has no such earthquake: not paid",
+                   "go": "earthquake here now",
+                   "columns": ("Observed by the agency (intensity)", "Confirmed by the USGS (intensity)"),
+                   "figures": ("observed", "confirmed", "earthquake")},
+    "flood": {"no_primary": "no rain reading, or no answer on the warning", "no_confirm": "no station record",
+              "neither": "no flood", "confirm_only": "rain without the agency's heavy rain warning: not paid",
+              "primary_only": "a warning and rain in the consensus, the station saw none: not paid",
+              "go": "flood here now", "columns": ("Rain of the day (mm)", "Station reports that saw rain"),
+              "figures": ("consensus", "reports", "warning")},
+    "heatwave": {"no_primary": "no consensus reading", "no_confirm": "no station record", "neither": "no heatwave",
+                 "confirm_only": "the station recorded the heat, the consensus does not show it now: not paid",
+                 "primary_only": "the consensus shows the heat, the station did not record it: not paid",
+                 "go": "heatwave here now", "columns": ("Consensus now (WBGT)", "Station today (WBGT)"),
+                 "figures": ("consensus", "station", "")},
+}
+
+
+def words(hazard_name: str) -> Dict[str, Any]:
+    return WORDS.get(hazard_name, WORDS["typhoon"])
+
+
+def decide(readings: Mapping[str, Mapping[str, float]], skip: Mapping[str, str] = {},
+           hazard_name: str = "typhoon") -> Tuple[List[str], Dict[str, str]]:
     """Pure. The wards to put to the committee, and for every other ward why not.
 
     A ward goes only when both signals reach the trigger in this reading. The others are left
     out of the attestation altogether: an agent refuses a whole attestation when its own source
     does not support one of the wards it would pay.
     """
+    say = words(hazard_name)
     go, why = [], {}
     zones = sorted(set(readings.get("primary", {})) | set(readings.get("confirm", {})))
     for zone in zones:
-        bulletin, wind = readings.get("primary", {}).get(zone), readings.get("confirm", {}).get(zone)
+        first, second = readings.get("primary", {}).get(zone), readings.get("confirm", {}).get(zone)
         if zone in skip:
             why[zone] = f"already in {skip[zone]}: followed by its reviews"
-        elif bulletin is None:
-            why[zone] = "no official reading"
-        elif wind is None:
-            why[zone] = "no current wind reading"
-        elif bulletin < fusion.TRIGGER and wind < fusion.TRIGGER:
-            why[zone] = "no typhoon"
-        elif bulletin < fusion.TRIGGER:
-            why[zone] = "wind without a typhoon bulletin: not paid"
-        elif wind < fusion.TRIGGER:
-            why[zone] = "inside the bulletin's storm area, the wind is not there yet: not paid"
+        elif first is None:
+            why[zone] = say["no_primary"]
+        elif second is None:
+            why[zone] = say["no_confirm"]
+        elif first < fusion.TRIGGER and second < fusion.TRIGGER:
+            why[zone] = say["neither"]
+        elif first < fusion.TRIGGER:
+            why[zone] = say["confirm_only"]
+        elif second < fusion.TRIGGER:
+            why[zone] = say["primary_only"]
         else:
             go.append(zone)
     return go, why
+
+
+def _shown(hazard_name: str, figures: Mapping[str, Any]) -> Dict[str, Any]:
+    """A ward's figures under the three names the dashboard's table reads (official, measured,
+    bulletin), for a hazard whose reading names them otherwise."""
+    names = words(hazard_name).get("figures")
+    if not names:
+        return dict(figures)
+    out = dict(figures)
+    for shown, name in zip(("official", "measured", "bulletin"), names):
+        if name and name in figures:
+            out[shown] = figures[name]
+    return out
 
 
 def _review_if_stronger(disaster_id: str, readings: Mapping[str, Mapping[str, float]],
@@ -153,21 +199,25 @@ def tick(rules: Mapping[str, Any], client: Optional[httpx.Client] = None,
          official_client: Optional[httpx.Client] = None, now: Optional[float] = None, simulated: bool = False,
          label: str = "", attest: Optional[Attest] = None,
          running: Optional[Callable[[str, Mapping[str, Any]], Mapping[str, str]]] = None,
-         official_feed: Optional[official.Feed] = None, rise: Optional[Rise] = None) -> Dict[str, Any]:
+         official_feed: Optional[official.Feed] = None, rise: Optional[Rise] = None,
+         hazard_name: Optional[str] = None) -> Dict[str, Any]:
     """One reading of the two signals, and what came of it. Never raises: a watch that stops
-    at the first provider error would miss the typhoon."""
+    at the first provider error would miss the typhoon. hazard_name: another hazard of the rules
+    than the one the watch follows by itself, for the played demonstrations."""
     now = time.time() if now is None else float(now)
-    name = hazard(rules)
+    name = hazard_name or hazard(rules)
     check: Dict[str, Any] = {"at": int(now), "simulated": simulated, "label": label, "zones": {}, "notes": [],
-                             "disaster": "", "outcome": ""}
+                             "disaster": "", "outcome": "", "hazard": name,
+                             "columns": list(words(name).get("columns", ()))}
     with _lock:
         try:
             read = sources.evidence(name, sorted(sources.coverage(rules)), rules, client, official_client, now, official_feed)
             check["notes"] = read["notes"]
             skip = dict((running or running_zones)(name, rules))
-            go, why = decide(read["readings"], skip)
+            go, why = decide(read["readings"], skip, name)
             for zone, figures in sorted(read["detail"].items()):
-                check["zones"][zone] = {**figures, "verdict": "typhoon here now" if zone in go else why.get(zone, "not read")}
+                check["zones"][zone] = {**_shown(name, figures),
+                                        "verdict": words(name)["go"] if zone in go else why.get(zone, "not read")}
             # Wards a running typhoon already pays: has it got stronger there? One review per
             # disaster, with the instruments' readings of its wards and nothing else.
             raised: List[str] = []
@@ -257,31 +307,41 @@ def _centre(km: float) -> Tuple[float, float]:
     return round(lat, 2), round(BAY[1] + km * math.sin(bearing) / (111.2 * math.cos(math.radians(lat))), 2)
 
 
-def _wellbian(wind: float, day_max: float, now: float) -> httpx.Client:
-    """A transport that answers like wellbian: `wind` in Osaka now, `day_max` the strongest of
-    the day at its station. Any other city is calm."""
+def _wellbian(wind: float, day_max: float, now: float, temp: float = 24.0, humi: float = 90, tmax: float = 26,
+              humidity_mean: float = 88, rain: float = 0.0, rain_reports: int = 0) -> httpx.Client:
+    """A transport that answers like wellbian: in Osaka `wind` now and `day_max` the strongest of
+    the day at its station, `temp` and `humi` now and `tmax` and `humidity_mean` at the station,
+    `rain` mm since the start of the day and `rain_reports` station reports that saw it. Any
+    other city is calm, mild and dry."""
     as_of = datetime.fromtimestamp(now - 120, timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
     today = datetime.fromtimestamp(now + 9 * 3600, timezone.utc).strftime("%Y-%m-%d")  # the station's day is local
 
     def provider(request: httpx.Request) -> httpx.Response:
         path, city = request.url.path, request.url.params.get("city", "")
-        here = float(wind) if city == "osaka" else 4.0
+        osaka = city == "osaka"
+        here = float(wind) if osaka else 4.0
+        values = {"temp": float(temp) if osaka else 24.0, "humi": humi if osaka else 60, "wind": here, "precip": 0}
         if path == "/api/v1/index":
-            return httpx.Response(200, json={"runId": "run_simulated", "asOf": as_of, "cities": [
-                {"city": city, "index": {"temp": 24.0, "humi": 90, "wind": here, "precip": 0}}]})
+            return httpx.Response(200, json={"runId": "run_simulated", "asOf": as_of, "cities": [{"city": city, "index": values}]})
         if path == "/api/v1/sub/live":
-            return httpx.Response(200, json={"asOf": as_of, "verdictOracle": {"verdict": "verified"},
-                                             "index": {"runId": "run_simulated", "values": {"temp": 24.0, "humi": 90, "wind": here}}})
+            return httpx.Response(200, json={
+                "asOf": as_of, "index": {"runId": "run_simulated", "values": values},
+                "verdictOracle": {"verdict": "verified", "byMetricVerdict": {"temp": "verified", "wind": "verified", "rain": "verified"}},
+                "todayAccumulated": {"date": today, "precip": float(rain) if osaka else 0.0, "wind": here}})
+        if path == "/api/v1/sub/history":
+            day = request.url.params.get("from", "")
+            return httpx.Response(200, json={"from": day, "to": day, "rows": [{"date": day, "hours": 24, "precipSum": 0.0}]})
         if path == "/api/v1/agent/oracle":
-            return httpx.Response(200, json={"asOf": as_of, "verdict": "verified",
-                                             "index": {"temp": 24.0, "humi": 90, "wind": here}})
+            return httpx.Response(200, json={"asOf": as_of, "verdict": "verified", "index": values})
         if path.startswith("/api/v1/station/"):
             parts = path.split("/")[4:]
             if len(parts) == 1:
                 return httpx.Response(200, json={"station": {"icao": parts[0]}, "stationToday": today})
-            top = float(day_max) if parts[0] == "RJBB" else 6.0
+            bay = parts[0] == "RJBB"
+            top = float(day_max) if bay else 6.0
             return httpx.Response(200, json={"date": parts[1], "revision": "simulated", "values": {
-                "tmax": 26, "humidityMean": 88, "windMean": top / 2, "windMax": top}})
+                "tmax": tmax if bay else 26, "humidityMean": humidity_mean if bay else 60, "windMean": top / 2, "windMax": top,
+                "precipObservedCount": int(rain_reports) if bay else 0}})
         return httpx.Response(404, json={})
 
     return httpx.Client(base_url="https://wellbian.simulated", transport=httpx.MockTransport(provider))
@@ -351,4 +411,121 @@ def replay_jebi(rules: Mapping[str, Any], pause: float = 6.0, attest: Optional[A
         out.append(check)
         if number < len(reports):
             time.sleep(pause)
+    return out
+
+
+# ------------------------------------------------------------------ the other hazards, played the same way
+# The same watch and the same real path at the last step, for the three other disasters of the
+# challenge. Each step sets what the two sources of the hazard say in Osaka; the steps before the
+# last show one signal without the other, which pays nothing.
+OSAKA_WARDS = ("2710400", "2710700", "2710800", "2711300", "2712500")   # the agency's codes of the five wards on the bay
+PLAYS: Dict[str, List[Dict[str, Any]]] = {
+    "earthquake": [
+        {"label": "A moderate earthquake off Osaka Bay: intensity 4 in the wards, both agencies have it",
+         "intensity": "4", "usgs": True},
+        {"label": "The agency's feed reports intensity 6 upper, the USGS has no such earthquake: one agency alone",
+         "intensity": "6+", "usgs": False},
+        {"label": "A strong earthquake: intensity 6 lower observed in the wards, and the USGS located it too",
+         "intensity": "6-", "usgs": True},
+    ],
+    "flood": [
+        {"label": "Rain over Osaka: 40 mm today, the agency has a heavy rain advisory",
+         "rain": 40, "reports": 6, "warning": "advisory"},
+        {"label": "320 mm in the consensus, the station confirms, but the agency has only an advisory",
+         "rain": 320, "reports": 20, "warning": "advisory"},
+        {"label": "A heavy rain warning and 320 mm in the consensus, but the station saw no rain: models alone",
+         "rain": 320, "reports": 0, "warning": "warning"},
+        {"label": "Heavy rain warning in force, 320 mm today, and the station saw it rain all day",
+         "rain": 320, "reports": 20, "warning": "warning"},
+    ],
+    "heatwave": [
+        {"label": "A hot day in Osaka: 30 degrees at 55 % humidity, under the alert level",
+         "temp": 30, "humi": 55, "tmax": 30, "station_humi": 55},
+        {"label": "The consensus shows 33 degrees at 65 %, the station recorded 29 at most: one feed alone",
+         "temp": 33, "humi": 65, "tmax": 29, "station_humi": 55},
+        {"label": "33 degrees at 65 % in the consensus, and the station recorded it",
+         "temp": 33, "humi": 65, "tmax": 33, "station_humi": 65},
+    ],
+}
+RAIN_KINDS = {"advisory": [{"code": official.RAIN_ADVISORY, "status": "発表"}],
+              "warning": [{"code": official.RAIN_WARNING, "status": "発表"}]}
+
+
+def _seismic_clients(step: Mapping[str, Any], now: float) -> Tuple[httpx.Client, httpx.Client]:
+    """Transports that answer like the JMA's list of earthquakes and like the USGS catalogue."""
+    at = datetime.fromtimestamp(now - 300, timezone(timedelta(hours=9)))
+    eid = at.strftime("%Y%m%d%H%M%S")
+    report = {"ctt": eid, "eid": eid, "ttl": "震源・震度情報", "at": at.isoformat(timespec="seconds"), "anm": "SIMULATED",
+              "cod": "+34.4+135.2-10000/", "mag": "6.4", "maxi": step["intensity"], "int": [
+                  {"code": "27", "maxi": step["intensity"], "city": [{"code": c, "maxi": step["intensity"]} for c in OSAKA_WARDS]},
+                  {"code": "13", "maxi": "2", "city": [{"code": "1310800", "maxi": "2"}]}]}
+    feature = {"type": "Feature", "id": "simulated", "properties": {"mag": 6.2, "time": int((now - 297) * 1000)},
+               "geometry": {"type": "Point", "coordinates": [135.25, 34.42, 12]}}
+
+    def agency(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=[report]) if request.url.path.endswith("/quake/data/list.json") else httpx.Response(404)
+
+    def catalogue(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"type": "FeatureCollection", "features": [feature] if step["usgs"] else []})
+
+    return (httpx.Client(base_url="https://jma.simulated", transport=httpx.MockTransport(agency)),
+            httpx.Client(base_url="https://usgs.simulated", transport=httpx.MockTransport(catalogue)))
+
+
+def _warning_client(level: str) -> httpx.Client:
+    """A transport that answers like the JMA's warnings: `level` for Osaka, nothing for Tokyo."""
+    def agency(request: httpx.Request) -> httpx.Response:
+        prefecture = request.url.path.rsplit("/", 1)[-1][:6]
+        area = {"270000": "2710000", "130000": "1310800"}.get(prefecture)
+        if area is None or "/warning/data/r8/" not in request.url.path:
+            return httpx.Response(404)
+        kinds = RAIN_KINDS[level] if prefecture == "270000" else [{"status": "発表警報・注意報はなし"}]
+        return httpx.Response(200, json=[{"reportDatetime": "simulated", "dataTypeCode": official.RAIN_PRODUCT,
+                                          "warning": {"class20Items": [{"areaCode": area, "kinds": kinds}]}}])
+    return httpx.Client(base_url="https://jma.simulated", transport=httpx.MockTransport(agency))
+
+
+def played_clients(hazard_name: str, step: Mapping[str, Any], now: float) -> Tuple[httpx.Client, Optional[httpx.Client]]:
+    """The two transports of one step of a played hazard, in the order sources.evidence takes them."""
+    if hazard_name == "earthquake":
+        return _seismic_clients(step, now)
+    if hazard_name == "flood":
+        return (_wellbian(5.0, 9.0, now, rain=step["rain"], rain_reports=step["reports"]), _warning_client(step["warning"]))
+    if hazard_name == "heatwave":
+        return (_wellbian(3.0, 6.0, now, temp=step["temp"], humi=step["humi"], tmax=step["tmax"],
+                          humidity_mean=step["station_humi"]), None)
+    raise ValueError(f"no played demonstration for {hazard_name}")
+
+
+def play_hazard(rules: Mapping[str, Any], hazard_name: str, pause: float = 6.0, attest: Optional[Attest] = None,
+                running: Optional[Callable[[str, Mapping[str, Any]], Mapping[str, str]]] = None) -> List[Dict[str, Any]]:
+    """Play an earthquake, a flood or a heatwave through the watch: one reading per step, the
+    real path at the last one. The typhoon has its own (play, replay_jebi)."""
+    steps = PLAYS[hazard_name]
+    # The day's rain is served to a subscription token only, and sources.evidence picks the call
+    # from the credential: the simulated provider is asked as a subscriber, whatever .env holds.
+    token = os.environ.get("WELLBIAN_API_KEY")
+    out = []
+    try:
+        if hazard_name == "flood":
+            os.environ["WELLBIAN_API_KEY"] = "wdm_sub_simulated"
+        for number, step in enumerate(steps, 1):
+            now = time.time()
+            client, official_client = played_clients(hazard_name, step, now)
+            try:
+                out.append(tick(rules, client, official_client, now, simulated=True,
+                                label=f"{number}/{len(steps)} {step['label']}", attest=attest, running=running,
+                                hazard_name=hazard_name))
+            finally:
+                client.close()
+                if official_client is not None:
+                    official_client.close()
+            if number < len(steps):
+                time.sleep(pause)
+    finally:
+        if hazard_name == "flood":
+            if token is None:
+                os.environ.pop("WELLBIAN_API_KEY", None)
+            else:
+                os.environ["WELLBIAN_API_KEY"] = token
     return out

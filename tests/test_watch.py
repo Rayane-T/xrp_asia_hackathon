@@ -113,3 +113,57 @@ def test_a_disaster_that_cannot_be_reviewed_does_not_stop_the_reading(monkeypatc
                        running=lambda hazard, rules: {z: "TY-OLD-1" for z in BAY}, rise=broken)
     assert check["outcome"] == "nothing to attest" and "TY-OLD-1: no review asked (PermissionError)" in check["notes"]
     assert "followed by its reviews" in check["zones"]["JP-27-104"]["verdict"]
+
+
+# ---------------------------------------------------------------- the other hazards, played through the same watch
+BAY_WARD, TOKYO_WARD = "JP-27-104", "JP-13-108"
+
+
+def played(hazard, monkeypatch):
+    monkeypatch.setenv("WELLBIAN_API_URL", "https://wellbian.test")
+    sent = []
+    checks = watch.play_hazard(RULES, hazard, pause=0, attest=recorder(sent), running=NOBODY)
+    return checks, sent
+
+
+def test_the_played_earthquake_pays_only_when_the_second_agency_has_it_too(monkeypatch):
+    checks, sent = played("earthquake", monkeypatch)
+    ward = [c["zones"][BAY_WARD] for c in checks]
+    assert [z["verdict"] for z in ward] == ["no strong earthquake", "intensity reported by the agency, the USGS has no such "
+                                             "earthquake: not paid", "earthquake here now"]
+    assert [(z["official"], z["measured"]) for z in ward] == [(4.0, 4.0), (6.5, 0.0), (6.0, 6.0)]
+    assert all(c["zones"][TOKYO_WARD]["verdict"] == "no strong earthquake" for c in checks)
+    assert [bool(c["disaster"]) for c in checks] == [False, False, True] and checks[2]["disaster"].startswith("EQ-SIM-")
+    assert len(sent) == 1 and sent[0]["hazard"] == "earthquake" and sent[0]["simulated"]
+    assert set(sent[0]["readings"]["primary"]) == set(sent[0]["readings"]["confirm"]) == {
+        "JP-27-104", "JP-27-107", "JP-27-108", "JP-27-113", "JP-27-125"}
+    assert checks[2]["columns"] == ["Observed by the agency (intensity)", "Confirmed by the USGS (intensity)"]
+
+
+def test_the_played_flood_needs_the_warning_the_rain_and_the_station(monkeypatch):
+    monkeypatch.delenv("WELLBIAN_API_KEY", raising=False)
+    checks, sent = played("flood", monkeypatch)
+    ward = [c["zones"][BAY_WARD] for c in checks]
+    assert ward[0]["verdict"] == "no flood"
+    assert ward[1]["verdict"] == "rain without the agency's heavy rain warning: not paid"
+    assert ward[2]["verdict"] == "a warning and rain in the consensus, the station saw none: not paid"
+    assert ward[3]["verdict"] == "flood here now" and ward[3]["official"] == 320 and "heavy rain: warning" in ward[3]["bulletin"]
+    assert [bool(c["disaster"]) for c in checks] == [False, False, False, True] and checks[3]["disaster"].startswith("FL-SIM-")
+    assert len(sent) == 1 and TOKYO_WARD not in sent[0]["readings"]["primary"]
+    import os
+    assert "WELLBIAN_API_KEY" not in os.environ   # the subscriber's token of the simulation is taken back
+
+
+def test_the_played_heatwave_needs_the_station_to_have_recorded_the_heat(monkeypatch):
+    monkeypatch.delenv("WELLBIAN_API_KEY", raising=False)
+    checks, sent = played("heatwave", monkeypatch)
+    ward = [c["zones"][BAY_WARD] for c in checks]
+    assert [z["verdict"] for z in ward] == ["no heatwave", "the consensus shows the heat, the station did not record it: not paid",
+                                             "heatwave here now"]
+    assert all(c["zones"][TOKYO_WARD]["verdict"] == "no heatwave" for c in checks)
+    assert len(sent) == 1 and sent[0]["hazard"] == "heatwave" and checks[2]["disaster"].startswith("HW-SIM-")
+
+
+def test_every_hazard_of_the_rules_can_be_played():
+    assert set(watch.PLAYS) | {"typhoon"} == set(RULES["hazards"])
+    assert watch.decide({"primary": {"A": 60}, "confirm": {"A": 10}}, {}, "flood")[1]["A"].startswith("a warning and rain")

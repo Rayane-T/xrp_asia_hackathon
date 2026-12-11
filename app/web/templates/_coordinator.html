@@ -13,13 +13,19 @@
     <form method="post" action="/watch/replay" class="inline"><button type="submit">Replay Typhoon Jebi (2018)</button> <span class="sim">replay of real records</span></form>
     <form method="post" action="/watch/simulate" class="inline"><button type="submit">Play an approaching typhoon</button> <span class="sim">simulation</span></form>
     {% if watch_live %}<form method="post" action="/watch/check" class="inline"><button type="submit">Read both sources now</button></form>{% endif %}
+  </p>
+  <p><span class="muted">The other disasters, played through the same watch:</span>
+    <form method="post" action="/watch/play/earthquake" class="inline"><button type="submit">Play an earthquake</button></form>
+    <form method="post" action="/watch/play/flood" class="inline"><button type="submit">Play a flood</button></form>
+    <form method="post" action="/watch/play/heatwave" class="inline"><button type="submit">Play a heatwave</button></form>
+    <span class="sim">simulation</span>
   </p>{% endif %}
   {% for c in watch_checks %}
   <div class="event">
     <p><b>{{ c.when }}</b> {% if c.simulated %}<span class="sim">simulated</span>{% endif %} {{ c.label }} <span class="tag {{ 'accept' if (c.disaster and 'attested by' in c.outcome) or 'raised to a higher tier' in c.outcome else 'inform' }}">{{ c.outcome }}</span>{% if c.disaster %} <b>{{ c.disaster }}</b>{% endif %}</p>
     {% if c.zones %}<table>
-      <tr><th>Ward</th><th class="num">Bulletin (m/s)</th><th class="num">Measured now (m/s)</th><th>Verdict</th><th>Bulletin</th></tr>
-      {% for zone, z in c.zones.items() %}<tr><td>{{ zone }}</td><td class="num">{{ z.official if z.official is defined else "none" }}</td><td class="num">{{ z.measured if z.measured is defined else "none" }}</td><td><span class="tag {{ 'accept' if z.verdict == 'typhoon here now' else 'inform' }}">{{ z.verdict }}</span></td><td class="muted">{{ z.bulletin or "" }}</td></tr>{% endfor %}
+      <tr><th>Ward</th><th class="num">{{ c.columns[0] if c.columns else "Bulletin (m/s)" }}</th><th class="num">{{ c.columns[1] if c.columns else "Measured now (m/s)" }}</th><th>Verdict</th><th>{{ "Official report" if c.columns else "Bulletin" }}</th></tr>
+      {% for zone, z in c.zones.items() %}<tr><td>{{ zone }}</td><td class="num">{{ z.official if z.official is defined else "none" }}</td><td class="num">{{ z.measured if z.measured is defined else "none" }}</td><td><span class="tag {{ 'accept' if z.verdict.endswith('here now') else 'inform' }}">{{ z.verdict }}</span></td><td class="muted">{{ z.bulletin or "" }}</td></tr>{% endfor %}
     </table>{% endif %}
     {% for n in c.notes %}<p class="muted">{{ n }}</p>{% endfor %}
   </div>
