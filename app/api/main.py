@@ -596,16 +596,11 @@ def fraud_respond(wallet: str = Form(..., max_length=40)):
     return RedirectResponse("/coordinator", status_code=303)
 
 
-# ---------------------------------------------------------------- need committee
+# ---------------------------------------------------------------- need score
 def _need_view(h: Dict[str, Any], rules: Dict[str, Any]) -> Dict[str, Any]:
-    """What the rules make of a household's need score: baseline, band, the score in force, what it changes."""
-    baseline, basis = rules_engine.need_baseline(h["members"], h["prior_disasters"], rules)
-    low, high = rules_engine.need_bounds(baseline, rules)
-    score = rules_engine.need_score(rules_engine.Household(
-        h["household_hash"], h["zone_code"], h["members"],
-        None if h["need_score"] is None else float(h["need_score"]), h["prior_disasters"]), rules)
-    return {"baseline": baseline, "basis": basis, "low": low, "high": high, "score": score,
-            "factor": rules_engine.need_factor(score, rules),
+    """What the rules make of a household's record: the score, every line of it, and what it changes."""
+    score, lines = rules_engine.need_breakdown(h["members"], h["prior_disasters"], h["conditions"], rules)
+    return {"score": score, "lines": lines, "factor": rules_engine.need_factor(score, rules),
             "priority": [layer for layer, cfg in rules["donors"].items()
                          if "min_need" in cfg["who"] and score >= cfg["who"]["min_need"]]}
 
@@ -614,11 +609,12 @@ def _need_view(h: Dict[str, Any], rules: Dict[str, Any]) -> Dict[str, Any]:
 def needs_index(request: Request):
     rules = rules_engine.load_rules(get_settings().rules_path)
     rows = db.query(
-        "SELECT h.id, h.zone_code, h.members, h.prior_disasters, h.situation, h.need_score, h.household_hash, "
-        "a.voice, a.anchor_hash, a.transcript_hash FROM households h "
-        "LEFT JOIN need_assessments a ON a.id = h.need_assessment ORDER BY h.id")
+        "SELECT h.id, h.zone_code, h.members, h.prior_disasters, h.situation, h.conditions, h.household_hash, "
+        "a.voice, a.anchor_hash, a.consistent, a.findings FROM households h "
+        "LEFT JOIN need_checks a ON a.id = h.need_check ORDER BY h.id")
     for r in rows:
         r["need"] = _need_view(r, rules)
+        r["flags"] = [f for f in (r["findings"] or []) if f["status"] != "supported"]
     return templates.TemplateResponse(request, "needs_index.html", _ctx(
         request, rows=rows, cfg=rules["needs"],
         floors={layer: cfg["who"]["min_need"] for layer, cfg in rules["donors"].items() if "min_need" in cfg["who"]}))
@@ -634,7 +630,7 @@ def needs_fragment(request: Request, household_id: int):
     h = _household(household_id)
     rules = rules_engine.load_rules(get_settings().rules_path)
     return templates.TemplateResponse(request, "_needs.html", _ctx(
-        request, h=h, need=_need_view(h, rules), a=needs.latest(household_id),
+        request, h=h, need=_need_view(h, rules), a=needs.latest(household_id), listed=rules["needs"]["conditions"],
         stale=needs.stale(h, rules), job=_jobs.get(f"needs:{household_id}", "")))
 
 
@@ -642,29 +638,29 @@ def _needs_job(household_id: int) -> None:
     key = f"needs:{household_id}"
     try:
         out = needs.run([household_id])
-        _jobs[key] = ("the committee has sat again" + (", and the hash of its discussion is on the ledger"
-                                                       if out["anchor"] else "; its hash is not anchored yet"))
+        _jobs[key] = ("the record was checked again" + (", and the hash of the check is on the ledger"
+                                                        if out["anchor"] else "; its hash is not anchored yet"))
     except Exception as exc:
-        log.exception("need assessment failed")
+        log.exception("need check failed")
         _jobs[key] = f"failed: {type(exc).__name__}"
 
 
 @app.post("/needs/{household_id}/assess")
 def needs_assess(household_id: int):
-    """Sit the committee again for one household. The agents only ever move the score inside the band."""
+    """Have the agents check one household's record again. A check flags; it changes no score."""
     _demo_only()
     _household(household_id)
     key = f"needs:{household_id}"
-    if _jobs.get(key) == "the committee is discussing":
-        raise HTTPException(status_code=409, detail="the committee is already discussing this household")
-    _jobs[key] = "the committee is discussing"
+    if _jobs.get(key) == "the agents are checking the record":
+        raise HTTPException(status_code=409, detail="this household's record is already being checked")
+    _jobs[key] = "the agents are checking the record"
     threading.Thread(target=_needs_job, args=(household_id,), daemon=True).start()
     return RedirectResponse(f"/needs/{household_id}", status_code=303)
 
 
 # ------------------------------------------------------------------- survivor
 def _household(household_id: int) -> dict:
-    row = db.one("SELECT id, zone_code, members, prior_disasters, situation, need_score, need_assessment, "
+    row = db.one("SELECT id, zone_code, members, prior_disasters, situation, conditions, need_check, "
                  "wallet_address, status, household_hash FROM households WHERE id = %s", (household_id,))
     if row is None:
         raise HTTPException(status_code=404)
@@ -674,9 +670,13 @@ def _household(household_id: int) -> dict:
 @app.get("/survivor", response_class=HTMLResponse)
 def survivor_index(request: Request):
     rows = db.query(
-        "SELECT h.id, h.zone_code, h.need_score, count(a.id) FILTER (WHERE a.state = 'open') AS open "
+        "SELECT h.id, h.zone_code, h.members, h.prior_disasters, h.conditions, "
+        "count(a.id) FILTER (WHERE a.state = 'open') AS open "
         "FROM households h LEFT JOIN allocations a ON a.household_id = h.id "
         "WHERE h.wallet_address IS NOT NULL GROUP BY h.id ORDER BY open DESC, h.id")
+    rules = rules_engine.load_rules(get_settings().rules_path)
+    for r in rows:
+        r["need_score"] = rules_engine.need_breakdown(r["members"], r["prior_disasters"], r["conditions"], rules)[0]
     return templates.TemplateResponse(request, "survivor_index.html", _ctx(request, rows=rows))
 
 

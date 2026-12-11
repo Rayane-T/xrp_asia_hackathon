@@ -91,16 +91,14 @@ def test_fraud_and_trigger_constants_are_the_same():
 
 
 
-def test_need_factor_and_need_scores_are_the_ones_the_rules_and_the_scripted_committee_give(monkeypatch):
+def test_need_factor_and_need_scores_are_the_ones_the_rules_give_for_the_recorded_conditions(monkeypatch):
     assert json.loads(re.search(r"needFactor:(\[\[.*?\]\])", PAGE).group(1)) == [list(s) for s in RULES["needs"]["factor"]]
     from app import registry
-    from app.needs import committee
     monkeypatch.setenv("REGISTRY_SALT", "walkthrough")
-    specialists, challenger = committee.config(RULES)
     raw = re.findall(r'\[(\d+),"(JP-\d\d-\d\d\d)",(\d+),([\d.]+),(\d)', re.search(r"const RAW = (.*?);\n", PAGE, re.S).group(1))
     rows = registry.synthetic_households()
     assert len(raw) == len(rows) == 35
     for (number, zone, members, need, prior), row in zip(raw, rows):
         assert (zone, int(members), int(prior)) == (row["zone_code"], row["members"], row["prior_disasters"]), number
-        case = committee.build_case(number, zone, row["members"], row["prior_disasters"], row["situation"], RULES)
-        assert committee.run(case, specialists, challenger, committee.ScriptedVoice()).score == float(need), number
+        score, _ = rules_engine.need_breakdown(row["members"], row["prior_disasters"], row["conditions"], RULES)
+        assert score == float(need), number

@@ -28,7 +28,7 @@ from app.secrets_store import KeyStore  # noqa: E402
 
 ADDED = [ROOT / "db" / "init" / "02_field_reports.sql", ROOT / "db" / "init" / "02_kyc_sessions.sql",
          ROOT / "db" / "init" / "02_needs.sql", ROOT / "db" / "init" / "02_gifts.sql"]
-TABLES = ["field_reports", "kyc_sessions", "need_assessments", "gifts"]
+TABLES = ["field_reports", "kyc_sessions", "need_checks", "gifts"]
 
 
 def main() -> int:
@@ -60,7 +60,7 @@ def main() -> int:
     print(f"field agents' keys: {', '.join(made) + ' created' if made else 'all present'}")
     filled = registry.seed()  # households seeded before situations existed get their paragraph
     print(f"registry: {filled} households, each with the paragraph on its situation")
-    print("done. Sit the need committee:  python scripts/assess.py")
+    print("done. Check the need records:  python scripts/assess.py")
     print("then restart the app:  docker compose up -d --build app")
     return 0
 

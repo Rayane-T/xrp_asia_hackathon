@@ -5,7 +5,7 @@
   <h2>Choose a household</h2>
   <table>
     <tr><th>Household</th><th>Zone</th><th class="num">Need score</th><th class="num">Grants waiting</th></tr>
-    {% for r in rows %}<tr><td><a href="/survivor/{{ r.id }}">Household #{{ r.id }}</a></td><td>{{ r.zone_code }}</td><td class="num"><a href="/needs/{{ r.id }}">{{ "%g"|format(r.need_score) if r.need_score is not none else "baseline" }}</a></td><td class="num">{{ r.open }}</td></tr>{% endfor %}
+    {% for r in rows %}<tr><td><a href="/survivor/{{ r.id }}">Household #{{ r.id }}</a></td><td>{{ r.zone_code }}</td><td class="num"><a href="/needs/{{ r.id }}">{{ "%g"|format(r.need_score) }}</a></td><td class="num">{{ r.open }}</td></tr>{% endfor %}
   </table>
 </section>
 {% endblock %}

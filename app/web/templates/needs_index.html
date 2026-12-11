@@ -1,18 +1,25 @@
 {% extends "base.html" %}
 {% import "_macros.html" as m %}
 {% block main %}
-<h1>Need committee</h1>
+<h1>Need score</h1>
 <section>
   <h2>How much each household needs help</h2>
-  <p class="muted">The registry no longer files a household under one word. It holds a paragraph on its situation, and a committee of agents discusses it: one on health, one on isolation, one on access, and a contradictor who looks for exaggeration. Every argument must quote the paragraph word for word. The rules compute a baseline from the registry's variables, and the committee can move the score by {{ "%g"|format(cfg.band) }} points at most around it, {{ "%g"|format(cfg.per_agent) }} per agent. The score changes two things, both written in the rules: the grant is multiplied ({% for step in cfg.factor %}{{ "from %g: x%g"|format(step[0], step[1]) }}{{ ", " if not loop.last }}{% endfor %}){% for layer, floor in floors.items() %}, and the {{ layer|title }} layer pays from a score of {{ "%g"|format(floor) }}{% endfor %}. The paragraph and the discussion stay in the database; the ledger carries their hash.</p>
+  <p class="muted">The score is fixed arithmetic. The rules give a baseline from the household's size and history, then add the points of each condition recorded for it, from a published list of {{ cfg.conditions|length }} conditions. The same conditions always give the same score and the same amount, and the memo of every escrow lists the conditions it was paid on. The score changes two things, both written in the rules: the grant is multiplied ({% for step in cfg.factor %}{{ "from %g: x%g"|format(step[0], step[1]) }}{{ ", " if not loop.last }}{% endfor %}){% for layer, floor in floors.items() %}, and the {{ layer|title }} layer pays from a score of {{ "%g"|format(floor) }}{% endfor %}. No agent sets or moves a score. Agents only compare each record with the paragraph on the household's situation and flag what does not match; a flag is a note for whoever keeps the registry.</p>
   <table>
-    <tr><th>Household</th><th>Zone</th><th class="num">Members</th><th>Situation</th><th class="num">Baseline</th><th class="num">Score</th><th>Effect</th><th>Discussion</th></tr>
+    <tr><th>Household</th><th>Zone</th><th class="num">Members</th><th>Conditions on record</th><th class="num">Score</th><th>Effect</th><th>Check of the record</th></tr>
     {% for r in rows %}<tr><td><a href="/needs/{{ r.id }}">#{{ r.id }}</a></td><td>{{ r.zone_code }}</td><td class="num">{{ r.members }}</td>
-      <td class="report">{{ r.situation }}</td>
-      <td class="num">{{ "%g"|format(r.need.baseline) }}</td>
-      <td class="num"><b>{{ "%g"|format(r.need.score) }}</b><br><span class="muted">{{ "%g"|format(r.need.low) }} to {{ "%g"|format(r.need.high) }}</span></td>
+      <td>{% for line in r.need.lines %}{{ line }}{{ "; " if not loop.last }}{% endfor %}</td>
+      <td class="num"><b>{{ "%g"|format(r.need.score) }}</b></td>
       <td>grant x{{ r.need.factor }}{% for layer in r.need.priority %}<br><span class="tag accept">{{ layer|title }}</span>{% endfor %}</td>
-      <td>{% if r.transcript_hash %}<a href="/needs/{{ r.id }}">read</a> <span class="muted">{{ r.voice }}</span><br>{{ m.tx(r.anchor_hash, explorer) }}{% else %}<span class="muted">not discussed: baseline</span>{% endif %}</td></tr>{% endfor %}
+      <td>{% if r.voice %}{% if r.consistent %}<span class="tag accept">matches the paragraph</span>{% else %}<span class="tag reject">{{ r.flags|length }} to look at</span>{% endif %} <a href="/needs/{{ r.id }}">read</a> <span class="muted">{{ r.voice }}</span><br>{{ m.tx(r.anchor_hash, explorer) }}{% else %}<span class="muted">not checked yet</span>{% endif %}</td></tr>{% endfor %}
   </table>
+</section>
+<section>
+  <h2>The published conditions</h2>
+  <table>
+    <tr><th>Code</th><th>Subject</th><th>Condition</th><th class="num">Points</th></tr>
+    {% for code, c in cfg.conditions.items() %}<tr><td><span class="tx">{{ code }}</span></td><td>{{ c.subject }}</td><td>{{ c.label }}</td><td class="num">{{ "%+g"|format(c.points) }}</td></tr>{% endfor %}
+  </table>
+  <p class="muted">Baseline: {{ "%g"|format(cfg.baseline.base) }}, {{ "%+g"|format(cfg.baseline.lives_alone) }} for one person, {{ "%+g"|format(cfg.baseline.large_household) }} for four members or more, {{ "%+g"|format(cfg.baseline.hit_before) }} if hit by an earlier disaster. The score stays between 0 and 100.</p>
 </section>
 {% endblock %}

@@ -26,7 +26,7 @@ ZONES = [
 CATEGORIES = ["none", "none", "none", "elderly", "elderly", "child", "disabled"]  # drawn and discarded, see below
 
 # The situation of each synthetic household, in the words a municipal social worker would use on
-# a registration form. It replaces the old one-word category. Written to fit the household's
+# a registration form. It replaces the old one-word category, next to the conditions recorded below. Written to fit the household's
 # size, ward and history (index = household number - 1). Invented people, like everything here.
 SITUATIONS = [
     "Mr Okada, 58, lives alone in a ground-floor flat two streets from the Aji river. He lost the use of his legs "
@@ -108,7 +108,8 @@ SITUATIONS = [
     "frame. They live in a terraced wooden house on a narrow lane that fire engines cannot enter. The father's work "
     "at the docks is paid by the day.",
     "A single father with four children aged 3 to 14, in a ground-floor municipal flat that was flooded in 2018. He "
-    "works nights at a bakery, so the eldest looks after the others in the evening. No car. The children's aunt "
+    "works nights at a bakery, so the eldest looks after the others in the evening. The family has no car. The "
+    "children's aunt "
     "lives nearby and helps at weekends.",
     "A couple in their thirties and a son, 4. Both parents have office jobs and work from home two days a week. "
     "They own a flat on the tenth floor of a building with a generator and a stock of water, and have savings and "
@@ -116,6 +117,43 @@ SITUATIONS = [
     "Mr Sasaki, 70, and his wife, 69, both retired and in good health. They live on the fifth floor with a lift and "
     "take part in the ward's disaster drills; he is a volunteer for the residents' association. Their pension is "
     "modest but regular, and they have a car.",
+]
+# The conditions recorded for each household, by code (rules.yaml, needs.conditions). This is the
+# structured record the need score is computed from; the paragraph above is what the checking
+# agents compare it with. Two records are wrong on purpose, so the check has something to find:
+# household 10 claims a chronic condition its paragraph does not show, and household 15's record
+# misses the low income its paragraph states.
+CONDITIONS = [
+    ["wheelchair", "flood_exposed"],  # 1
+    [],  # 2
+    ["deaf"],  # 3
+    ["no_car", "resilient_building"],  # 4
+    ["dementia", "aged_80", "flood_exposed", "wooden_house"],  # 5
+    ["walking_aid", "aged_80", "rarely_outside", "no_lift", "no_car", "far_from_shops"],  # 6
+    ["medical_equipment", "family_nearby", "flood_exposed", "wooden_house", "no_car"],  # 7
+    ["cold_medicine", "no_mobile_phone", "regular_visits", "resilient_building"],  # 8
+    ["family_nearby", "resilient_building", "savings_or_insurance"],  # 9
+    ["chronic_condition"],  # 10
+    ["no_family", "language_barrier", "low_income"],  # 11
+    ["medical_equipment", "single_parent", "flood_exposed", "no_car"],  # 12
+    ["bedridden", "aged_80", "sole_carer", "regular_visits", "flood_exposed", "wooden_house"],  # 13
+    ["family_nearby", "savings_or_insurance"],  # 14
+    ["flood_exposed"],  # 15
+    ["cognitive_disability", "resilient_building"],  # 16
+    ["infant", "low_income"],  # 17
+    ["chronic_condition", "sole_carer", "wooden_house", "low_income"],  # 18
+    ["blind", "sole_carer", "regular_visits", "no_car"],  # 19
+    ["medical_equipment", "chronic_condition", "no_family", "low_income"],  # 20
+    ["family_nearby", "resilient_building"],  # 21
+    ["wheelchair", "aged_80", "sole_carer", "regular_visits", "no_lift"],  # 22
+    ["infant", "family_nearby", "flood_exposed"],  # 23
+    ["no_family", "language_barrier"],  # 24
+    ["deaf", "aged_80", "rarely_outside", "no_mobile_phone", "regular_visits"],  # 25
+    ["family_nearby"],  # 26
+    ["walking_aid", "wooden_house", "no_vehicle_access", "low_income"],  # 27
+    ["single_parent", "family_nearby", "flood_exposed", "no_car"],  # 28
+    ["resilient_building", "savings_or_insurance"],  # 29
+    [],  # 30
 ]
 UNDESCRIBED = "Registered by post. The form gives no detail on health, housing, work or relatives."
 
@@ -145,6 +183,7 @@ def synthetic_households(count: int = 30, seed: int = 17) -> List[dict]:
                 _was_category=rng.choice(CATEGORIES),
                 prior_disasters=rng.choice([0, 0, 0, 1]),
                 situation=SITUATIONS[i - 1] if i <= len(SITUATIONS) else UNDESCRIBED,
+                conditions=list(CONDITIONS[i - 1]) if i <= len(CONDITIONS) else [],
             )
         )
         rows[-1].pop("_was_category")
@@ -155,7 +194,7 @@ def synthetic_households(count: int = 30, seed: int = 17) -> List[dict]:
     for n in range(4):
         rows.append(dict(key=f"HH-STACK-{n}", national_id=f"SYN-STACK-{n}", zone_code="JP-27-125",
                          address="1-1 JP-27-125 block 1", members=1, prior_disasters=0,
-                         situation=UNDESCRIBED))
+                         situation=UNDESCRIBED, conditions=[]))
     return rows
 
 
@@ -184,11 +223,12 @@ def seed() -> int:
         for row in synthetic_households():
             conn.execute(
                 "INSERT INTO households (household_hash, national_id_hash, zone_code, address, "
-                "members, situation, prior_disasters) VALUES (%s, %s, %s, %s, %s, %s, %s) "
-                # A household seeded before situations existed gets its paragraph; one that has a
-                # paragraph keeps it (it may have been updated since).
-                "ON CONFLICT (household_hash) DO UPDATE SET situation = EXCLUDED.situation "
-                "WHERE households.situation = ''",
+                "members, situation, conditions, prior_disasters) VALUES (%s, %s, %s, %s, %s, %s, %s, %s) "
+                # A household seeded before situations or conditions existed gets them; one that
+                # has a paragraph keeps its record (it may have been corrected since).
+                "ON CONFLICT (household_hash) DO UPDATE SET situation = EXCLUDED.situation, "
+                "conditions = EXCLUDED.conditions WHERE households.situation = '' "
+                "OR (households.conditions = '{}' AND households.need_check IS NULL)",
                 (
                     salted_hash("household", row["key"]),
                     salted_hash("nid", row["national_id"]),
@@ -196,6 +236,7 @@ def seed() -> int:
                     row["address"],
                     row["members"],
                     row["situation"],
+                    row["conditions"],
                     row["prior_disasters"],
                 ),
             )

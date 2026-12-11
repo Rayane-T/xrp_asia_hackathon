@@ -118,6 +118,22 @@ def test_the_need_score_in_the_memo_bounds_the_amount():
     assert run([escrow(amount="1500", tier=1, need=None)], attestation(score=45.0))["findings"] == []
 
 
+def test_the_need_score_must_be_the_one_its_listed_conditions_give():
+    def paid(need, conditions):
+        e = escrow(amount="500", tier=1, need=need)
+        e["Memos"] = memo({"d": "TY-1", "l": "NATIONAL", "z": ZONE, "t": 1, "att": "ATT1", "h": "h10",
+                           "n": need, "nc": conditions})
+        return run([e], attestation(score=45.0))
+    # wheelchair +6 and no_car +3 on a base of 40: 49, and up to 59 with the baseline's own additions.
+    assert paid(49, "no_car,wheelchair")["findings"] == [] and paid(59, "no_car,wheelchair")["findings"] == []
+    assert paid(40, "")["findings"] == [] and paid(50, "")["findings"] == []
+    for need, conditions in ((65, "no_car,wheelchair"), (48, "no_car,wheelchair"), (60, ""),
+                             (49, "no_car,made_up"), (49, "no_car,no_car")):
+        report = paid(need, conditions)
+        assert checks(report) == ["C"], (need, conditions)
+    assert "not what the rules give its conditions (49 to 59)" in paid(65, "no_car,wheelchair")["findings"][0]["what"]
+
+
 def test_a_priority_layer_paying_below_its_need_floor_is_caught():
     ngo = copy.deepcopy(RULES)
     ngo["donors"]["NATIONAL"]["who"] = {"min_need": 55}

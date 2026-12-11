@@ -1,11 +1,11 @@
 {% extends "base.html" %}
 {% block main %}
-<h1>Need committee: household #{{ h.id }} <span class="muted">{{ h.zone_code }}</span></h1>
+<h1>Need score: household #{{ h.id }} <span class="muted">{{ h.zone_code }}</span></h1>
 <div data-refresh="/frag/needs/{{ h.id }}"></div>
 {% if demo %}
 <section>
-  <form class="inline" method="post" action="/needs/{{ h.id }}/assess"><button type="submit">Sit the committee again</button></form>
-  <span class="muted">A new discussion replaces the score in force and is anchored on the ledger. Earlier discussions are kept.</span>
+  <form class="inline" method="post" action="/needs/{{ h.id }}/assess"><button type="submit">Check the record again</button></form>
+  <span class="muted">The agents read the paragraph again and compare it with the record. The check is anchored on the ledger. It changes no score.</span>
 </section>
 {% endif %}
 <p><a href="/needs">All households</a> · <a href="/survivor/{{ h.id }}">This household's wallet</a></p>

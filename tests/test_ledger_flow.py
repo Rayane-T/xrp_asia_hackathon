@@ -177,7 +177,7 @@ def test_a_flood_that_follows_the_typhoon_pays_the_difference_and_never_twice(di
         h = db.one("SELECT * FROM households WHERE id = %s", (household_id,))
         household = rules_engine.Household(
             h["household_hash"], zone, h["members"],
-            None if h["need_score"] is None else float(h["need_score"]), h["prior_disasters"])
+            tuple(h["conditions"] or ()), h["prior_disasters"])
         alone = {a.layer: a.amount for a in rules_engine.allocate(household, 65, rules, 0)}
         assert layers == alone                                       # the typhoon paid its full amount
         expected = {a.layer: a.amount for a in rules_engine.allocate(household, 65, rules, 0, layers)}

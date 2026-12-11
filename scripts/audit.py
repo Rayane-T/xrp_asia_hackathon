@@ -171,6 +171,33 @@ def largest_grant(layer: Dict[str, Any], tier: int, rules: Dict[str, Any], need_
     return min(top, Decimal(str(layer["household_cap"])))
 
 
+def need_problem(memo: Dict[str, Any], rules: Dict[str, Any]) -> str:
+    """Is the need score in the memo ("n") the one the rules give the conditions it lists ("nc")?
+
+    The score is a baseline (from the household's size and history, which the ledger does not
+    show) plus the published points of each condition. So the listed conditions fix the score
+    to within the baseline's own range, and a score outside it was not computed by the rules."""
+    if "nc" not in memo:
+        return ""  # an escrow from before conditions were listed
+    cfg = rules.get("needs", {})
+    listed, base = cfg.get("conditions", {}), cfg.get("baseline", {})
+    codes = [c for c in str(memo["nc"]).split(",") if c]
+    unknown = sorted(c for c in codes if c not in listed)
+    if unknown or len(set(codes)) != len(codes):
+        return f"lists conditions the rules do not have, or one twice ({', '.join(unknown) or memo['nc']})"
+    need = memo.get("n")
+    if not isinstance(need, (int, float)) or isinstance(need, bool):
+        return "lists conditions but carries no need score"
+    points = sum(float(listed[c]["points"]) for c in codes)
+    low = float(base.get("base", 0)) + points
+    high = low + max(float(base.get("lives_alone", 0)), float(base.get("large_household", 0))) + float(
+        base.get("hit_before", 0))
+    low, high = min(max(low, 0.0), 100.0), min(max(high, 0.0), 100.0)
+    if not low - 0.05 <= need <= high + 0.05:
+        return f"need score {need:g} is not what the rules give its conditions ({low:g} to {high:g})"
+    return ""
+
+
 def window_seconds(layer: Dict[str, Any], rules: Dict[str, Any]) -> int:
     window = layer["window"]
     return int(window["demo_seconds"]) if rules.get("demo_time_scale") else int(window["real_days"]) * 86400
@@ -592,6 +619,9 @@ def audit(ledger: Ledger, rules: Dict[str, Any], rules_hash: str, addresses: Dic
             if value > largest_grant(layer, tier, rules, memo.get('n')):
                 flag("C", f"amount {value} is more than the rules can give at tier {tier} "
                           f"({largest_grant(layer, tier, rules, memo.get('n'))})")
+            wrong = need_problem(memo, rules)
+            if wrong:
+                flag("C", wrong)
             floor = layer.get("who", {}).get("min_need")
             if floor is not None and not (isinstance(memo.get("n"), (int, float)) and memo["n"] >= floor):
                 flag("C", f"paid on a need score of {memo.get('n')}, this layer asks for {floor}")

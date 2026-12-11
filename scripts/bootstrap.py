@@ -182,9 +182,9 @@ def main() -> int:
                            (wallet.address, row["id"]))
         log(f"  {total} households in the registry, {len(rows)} with wallets ({made} new)")
         from app.needs import assess  # noqa: E402  (needs the registry above)
-        sat = assess.run(only_stale=True)
-        log(f"need committee: {sat['assessed']} households discussed, {sat['skipped']} already up to date"
-            + (f", hashes anchored in {sat['anchor']}" if sat["anchor"] else ""))
+        ran = assess.run(only_stale=True)
+        log(f"need records: {ran['checked']} checked against their paragraph ({ran['flagged']} flagged), "
+            f"{ran['skipped']} already up to date" + (f", hashes anchored in {ran['anchor']}" if ran["anchor"] else ""))
     else:
         log("DATABASE_URL not set: skipped the registry")
 

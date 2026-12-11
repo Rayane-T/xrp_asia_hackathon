@@ -1,41 +1,41 @@
 {% import "_macros.html" as m %}
 {% if job %}<p class="msg">{{ job }}</p>{% endif %}
 <section>
+  <h2>The score, line by line <span class="muted">fixed rules, no judgement</span></h2>
+  <table>
+    {% for line in need.lines %}<tr><td>{{ line }}</td></tr>{% endfor %}
+    <tr><td><b>Need score {{ "%g"|format(need.score) }}</b> · grant x{{ need.factor }} · {% if need.priority %}reaches the {{ need.priority|join(", ")|title }} layer{% else %}no priority layer{% endif %}</td></tr>
+  </table>
+  <p class="muted">Condition codes on record: {% for c in h.conditions|sort %}<span class="tx">{{ c }}</span>{{ ", " if not loop.last }}{% else %}none{% endfor %}. These codes are written in the memo of each escrow paid to this household, so anyone can redo the sum from the public rules.</p>
+</section>
+<section>
   <h2>Situation <span class="muted">personal data: database only, never on the ledger</span></h2>
   <p class="report">{{ h.situation or "No paragraph on file." }}</p>
-  <div class="stats">
-    <div class="stat"><span>Baseline from the rules</span><b>{{ "%g"|format(need.baseline) }}</b><span>{{ need.basis|join(", ") }}</span></div>
-    <div class="stat"><span>Band the committee may use</span><b>{{ "%g"|format(need.low) }} to {{ "%g"|format(need.high) }}</b><span>enforced again when the grant is computed</span></div>
-    <div class="stat"><span>Need score in force</span><b>{{ "%g"|format(need.score) }}</b><span>{{ "settled by the committee" if a else "baseline: not discussed yet" }}</span></div>
-    <div class="stat"><span>Effect on aid</span><b>grant x{{ need.factor }}</b><span>{% if need.priority %}reaches the {{ need.priority|join(", ")|title }} layer{% else %}no priority layer{% endif %}</span></div>
-  </div>
 </section>
 {% if a %}
 <section>
-  <h2>The discussion <span class="muted">{{ a.created_at.strftime("%Y-%m-%d %H:%M") }} · voice: {{ a.voice }}</span></h2>
-  {% if stale %}<p class="msg">The paragraph, the household's variables or the rules changed since this discussion. The committee should sit again.</p>{% endif %}
+  <h2>Check of the record against the paragraph <span class="muted">{{ a.created_at.strftime("%Y-%m-%d %H:%M") }} · voice: {{ a.voice }}</span></h2>
+  {% if stale %}<p class="msg">The paragraph, the record or the list of conditions changed since this check. It should be run again.</p>{% endif %}
   {% for p in a.problems %}<p class="msg"><span class="tag reject">record problem</span> {{ p }}</p>{% endfor %}
   <table>
-    <tr><th>Round</th><th>Who</th><th>Says</th><th>Rests on these words of the paragraph</th><th>Argument</th></tr>
+    <tr><th>Round</th><th>Who</th><th>Condition</th><th>Says</th><th>Words of the paragraph</th></tr>
     {% for s in a.transcript %}{% set x = s.content %}
-    {% if x.kind == 'claim' %}<tr><td>1</td><td>{{ s.sender }} <span class="muted">{{ x.role }}</span></td><td><span class="tag inform">{{ "%+g"|format(x.delta) }}</span></td>
-      <td>{% for q in x.quotes %}<q>{{ q }}</q><br>{% endfor %}</td><td>{{ x.argument }} <span class="muted">({{ x.voice }})</span>{% for c in x.corrected or [] %}<br><span class="tag reject">facilitator</span> {{ c }}{% endfor %}</td></tr>
-    {% elif x.kind == 'challenge' %}<tr><td>1</td><td>{{ s.sender }} <span class="muted">on {{ x.to }}</span></td><td>{% if x.agrees %}<span class="tag accept">agrees with {{ "%+g"|format(x.claimed) }}</span>{% else %}<span class="tag reject">{{ "%+g"|format(x.claimed) }} is too much: {{ "%+g"|format(x.counter) }}</span>{% endif %}</td>
-      <td>{% if not x.agrees %}{% for q in x.quotes %}<q>{{ q }}</q><br>{% endfor %}{% endif %}</td><td>{{ x.argument }} <span class="muted">({{ x.voice }})</span>{% for c in x.corrected or [] %}<br><span class="tag reject">facilitator</span> {{ c }}{% endfor %}</td></tr>
-    {% elif x.kind == 'answer' %}<tr><td>2</td><td>{{ s.sender }} <span class="muted">{{ x.role }}</span></td><td><span class="tag {{ 'accept' if x.final == x.counter else 'propose' }}">{{ 'comes down to' if x.final == x.counter else 'answers' }} {{ "%+g"|format(x.final) }}</span></td>
-      <td>{% for q in x.quotes %}<q>{{ q }}</q><br>{% endfor %}</td><td>{{ x.argument }} <span class="muted">({{ x.voice }})</span></td></tr>
-    {% elif x.kind == 'verdict' %}<tr><td>2</td><td>{{ s.sender }} <span class="muted">on {{ x.to }}</span></td><td><span class="tag {{ 'accept' if x.accepts else 'reject' }}">{{ 'accepts' if x.accepts else 'holds at' }} {{ "%+g"|format(x.final if x.accepts else x.counter) }}</span></td><td></td><td>{{ x.argument }} <span class="muted">({{ x.voice }})</span></td></tr>
+    {% if x.kind == 'sighting' %}<tr><td>1</td><td>{{ s.sender }} <span class="muted">{{ x.role }}</span></td><td>{{ listed[x.code].label if x.code in listed else x.code }}{% if x.recorded %} <span class="muted">on record</span>{% endif %}</td>
+      <td><span class="tag {{ 'accept' if x.shown else 'inform' }}">{{ 'shown' if x.shown else 'not shown' }}</span>{% if x.corrected %}<br><span class="tag reject">facilitator</span> {{ x.corrected }}{% endif %}</td>
+      <td>{% if x.quote %}<q>{{ x.quote }}</q>{% endif %} <span class="muted">({{ x.voice }})</span></td></tr>
+    {% elif x.kind == 'objection' %}<tr><td>2</td><td>{{ s.sender }} <span class="muted">on {{ x.to }}</span></td><td>{{ listed[x.code].label if x.code in listed else x.code }}</td>
+      <td><span class="tag {{ 'accept' if x.agrees else 'reject' }}">{{ 'the words state it' if x.agrees else 'contested' }}</span></td><td>{{ x.note }} <span class="muted">({{ x.voice }})</span></td></tr>
     {% endif %}{% endfor %}
   </table>
-  {% set d = a.decision %}
-  <h3 class="sub">Settled by the facilitator <span class="muted">plain code: no agent adds up or decides</span></h3>
+  <h3 class="sub">Result <span class="muted">compared by plain code</span></h3>
   <table>
-    <tr><th>Subject</th><th class="num">Claimed</th><th class="num">Settled</th><th>How</th></tr>
-    {% for name, row in d.adjustments.items() %}<tr><td>{{ name }}</td><td class="num">{{ "%+g"|format(row.claimed) }}</td><td class="num"><b>{{ "%+g"|format(row.settled) }}</b></td><td>{{ row.how }}</td></tr>{% endfor %}
+    <tr><th>Condition</th><th>Finding</th><th>Why</th></tr>
+    {% for f in a.findings %}<tr><td>{{ f.label }}</td><td><span class="tag {{ 'accept' if f.status == 'supported' else 'reject' }}">{{ f.status }}</span></td><td>{% if f.quote %}<q>{{ f.quote }}</q> {% endif %}{{ f.why }}</td></tr>
+    {% else %}<tr><td colspan="3" class="muted">Nothing on record, and the paragraph shows no condition of the list.</td></tr>{% endfor %}
   </table>
-  <p>{{ d.summary }}{% if d.held_by_band %} <span class="tag reject">held by the band</span>{% endif %}</p>
-  <p class="muted">Hash of this discussion (sha256): <span class="tx">{{ a.transcript_hash }}</span>. {% if a.anchor_hash %}Anchored on the ledger in {{ m.tx(a.anchor_hash, explorer) }}, and written into the memo of every escrow paid to this household from now on.{% else %}Not anchored yet; it is still written into the memo of every escrow paid to this household.{% endif %} The ledger holds no word of the paragraph or of the discussion.</p>
+  <p>{{ a.result.summary }}</p>
+  <p class="muted">Hash of this check (sha256): <span class="tx">{{ a.transcript_hash }}</span>. {% if a.anchor_hash %}Anchored on the ledger in {{ m.tx(a.anchor_hash, explorer) }}, and written into the memo of every escrow paid to this household from now on.{% else %}Not anchored yet; it is still written into the memo of every escrow paid to this household.{% endif %} The ledger holds no word of the paragraph or of the check.</p>
 </section>
 {% else %}
-<section><p class="muted">The committee has not discussed this household. Its grants are computed from the baseline.</p></section>
+<section><p class="muted">The agents have not checked this record yet. The score does not depend on it.</p></section>
 {% endif %}

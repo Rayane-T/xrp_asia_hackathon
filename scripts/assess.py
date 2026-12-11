@@ -1,13 +1,15 @@
-"""Sit the need committee: agents discuss each household's situation and settle its need score.
+"""Check the registry: agents compare each household's recorded conditions with its paragraph.
 
-    python scripts/assess.py                 every household whose paragraph has no discussion yet
+    python scripts/assess.py                 every household whose record has no check yet
     python scripts/assess.py --all           every household again
-    python scripts/assess.py --household 6   one household, and print the discussion
+    python scripts/assess.py --household 6   one household, and print the check
     python scripts/assess.py --voice scripted | model      (default: NEEDS_VOICE, see .env.example)
 
-Each discussion is stored in the database and its hash is anchored on the ledger in one
-transaction (--no-ledger skips that). The paragraphs never leave the database, except to the
-model's API when the model voice is used.
+A check never changes a score or an amount: the score is arithmetic on the record
+(rules.yaml, needs.conditions). It flags a record the paragraph does not support. Each check is
+stored in the database and its hash is anchored on the ledger in one transaction (--no-ledger
+skips that). The paragraphs never leave the database, except to the model's API when the model
+voice is used.
 """
 import argparse
 import os
@@ -28,37 +30,35 @@ def show(household_id: int) -> None:
         c = m["content"]
         if c["kind"] == "brief":
             print(c["text"], "\n")
-        elif c["kind"] == "claim":
-            print(f"[1] {m['sender']}: {c['delta']:+g}  {c['argument']}")
-        elif c["kind"] == "challenge":
-            print(f"[1] {m['sender']} on {c['to']}: " + ("agrees" if c["agrees"] else f"proposes {c['counter']:+g}")
-                  + f"  {c['argument']}")
-        elif c["kind"] == "answer":
-            print(f"[2] {m['sender']}: {c['final']:+g}  {c['argument']}")
-        elif c["kind"] == "verdict":
-            print(f"[2] {m['sender']} on {c['to']}: {'accepts' if c['accepts'] else 'does not accept'}  {c['argument']}")
+        elif c["kind"] == "sighting":
+            print(f"[1] {m['sender']}: {c['code']} {'shown' if c['shown'] else 'not shown'}"
+                  + (" (on record)" if c["recorded"] else "") + (f'  "{c["quote"]}"' if c["quote"] else "")
+                  + (f"  [{c['corrected']}]" if c.get("corrected") else ""))
+        elif c["kind"] == "objection":
+            print(f"[2] {m['sender']} on {c['code']}: {'agrees' if c['agrees'] else 'contests'}  {c['note']}")
         else:
+            for f in c["findings"]:
+                print(f"    {f['status']:<12} {f['label']}  {f['why']}")
             print(f"\n{c['summary']}")
-        for q in c.get("quotes", []):
-            print(f'      "{q}"')
-    print(f"\nvoice: {row['voice']}   discussion sha256: {row['transcript_hash']}   anchored in: {row['anchor_hash']}")
+    print(f"\nvoice: {row['voice']}   check sha256: {row['transcript_hash']}   anchored in: {row['anchor_hash']}")
     for p in row["problems"]:
         print("PROBLEM:", p)
 
 
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--all", action="store_true", help="discuss every household again")
+    parser.add_argument("--all", action="store_true", help="check every household again")
     parser.add_argument("--household", type=int, help="one household, by its number")
     parser.add_argument("--voice", choices=["scripted", "model", "auto"])
-    parser.add_argument("--no-ledger", action="store_true", help="store the discussions, anchor nothing")
+    parser.add_argument("--no-ledger", action="store_true", help="store the checks, anchor nothing")
     args = parser.parse_args()
     if args.voice:
         os.environ["NEEDS_VOICE"] = args.voice
     db.require()
     out = assess.run([args.household] if args.household else None,
                      only_stale=not (args.all or args.household), on_ledger=not args.no_ledger)
-    print(f"{out['assessed']} households discussed, {out['skipped']} already up to date"
+    print(f"{out['checked']} records checked ({out['flagged']} with something to look at), "
+          f"{out['skipped']} already up to date"
           + (f", anchored in {out['anchor']}" if out["anchor"] else ", nothing anchored"))
     if args.household:
         show(args.household)

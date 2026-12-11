@@ -22,7 +22,7 @@ class Household:
     household_hash: str  # salted hash; the only household identifier that leaves the database
     zone_code: str  # for example JP-27-104 (Konohana ward, Osaka)
     members: int
-    need: Optional[float] = None  # need score settled by the committee (app/needs); None: the rules' baseline
+    conditions: tuple = ()  # codes of the conditions recorded for the household (rules: needs.conditions)
     prior_disasters: int = 0
 
 
@@ -71,10 +71,7 @@ def _where_ok(where: Mapping[str, Any], zone_code: str) -> bool:
 
 
 def need_baseline(members: int, prior_disasters: int, rules: Mapping[str, Any]) -> tuple[float, List[str]]:
-    """The need score the rules alone give a household, and what it is made of.
-
-    Only the registry's variables count here, so two households with the same variables have
-    the same baseline. The committee (app/needs/committee.py) starts from this number."""
+    """The part of the need score that comes from the registry's variables, and what it is made of."""
     cfg = rules["needs"]["baseline"]
     score, basis = float(cfg["base"]), [f"base {cfg['base']:g}"]
     for applies, key, label in ((members == 1, "lives_alone", "one person"),
@@ -86,21 +83,24 @@ def need_baseline(members: int, prior_disasters: int, rules: Mapping[str, Any]) 
     return min(max(score, 0.0), 100.0), basis
 
 
-def need_bounds(baseline: float, rules: Mapping[str, Any]) -> tuple[float, float]:
-    """The band the committee may move the score in. Nothing outside it is ever paid on."""
-    band = float(rules["needs"]["band"])
-    return max(baseline - band, 0.0), min(baseline + band, 100.0)
+def need_breakdown(members: int, prior_disasters: int, conditions: Any,
+                   rules: Mapping[str, Any]) -> tuple[float, List[str]]:
+    """The need score and every line it is made of: the baseline, then each recorded condition
+    with the points the rules give it. Plain addition, held between 0 and 100. A code the rules
+    do not list adds nothing."""
+    score, lines = need_baseline(members, prior_disasters, rules)
+    listed = rules["needs"]["conditions"]
+    for code in sorted(set(conditions or ())):
+        if code in listed:
+            points = float(listed[code]["points"])
+            score += points
+            lines.append(f"{listed[code]['label']} {points:+g}")
+    return min(max(score, 0.0), 100.0), lines
 
 
 def need_score(household: Household, rules: Mapping[str, Any]) -> float:
-    """The need score the money is computed from: the committee's score held inside the band
-    around the baseline, or the baseline when no committee has sat. The band is enforced here,
-    in the code that pays, whatever the registry says."""
-    baseline, _ = need_baseline(household.members, household.prior_disasters, rules)
-    if household.need is None:
-        return baseline
-    low, high = need_bounds(baseline, rules)
-    return min(max(float(household.need), low), high)
+    """The need score the money is computed from. Same variables and same conditions, same score."""
+    return need_breakdown(household.members, household.prior_disasters, household.conditions, rules)[0]
 
 
 def need_factor(need: float, rules: Mapping[str, Any]) -> Decimal:
