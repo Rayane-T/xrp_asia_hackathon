@@ -40,7 +40,7 @@ import threading
 import time
 from collections import deque
 from datetime import datetime, timedelta, timezone
-from typing import Any, Callable, Deque, Dict, List, Mapping, Optional, Tuple
+from typing import Any, Callable, Deque, Dict, List, Mapping, Optional, Sequence, Tuple
 
 import httpx
 
@@ -426,9 +426,8 @@ def replay_jebi(rules: Mapping[str, Any], pause: float = 6.0, attest: Optional[A
 
 
 # ---------------------------------------------------------------- the other hazards: replays of real disasters
-# Each is a disaster Japan remembers, read where it reached the registered wards, with the
-# figures the two sources would have given: what the agency published and what the airport
-# station reported. The clock of a reading is today's; its label gives the real date and hour.
+# Each is a disaster its country remembers, read where it reached a registered ward, with the
+# figures two sources published: the weather service or a reanalysis, and the airport station. The clock of a reading is today's; its label gives the real date and hour.
 # Sources of the figures: docs/NOTE.md, section 21.
 OSAKA_WARDS = ("2710400", "2710700", "2710800", "2711300", "2712500")   # the agency's codes of the five wards on the bay
 KOTO = "1310800"
@@ -442,30 +441,23 @@ PLAYS: Dict[str, List[Dict[str, Any]]] = {
         {"label": "The USGS locates the same earthquake (M 9.1, 48 km and 6 s from the agency's): Koto is confirmed at "
                   "5 upper, Osaka at 3 stays under the trigger", "jma": True, "usgs": True},
     ],
-    "flood": [        # East Japan floods of 12 October 2019 (the rain of Typhoon Hagibis), read at Tokyo and at Haneda
-        {"label": "12 October 2019, 09:00: 49.5 mm at Tokyo since midnight, Haneda airport saw rain in 45 of 45 reports",
-         "places": {"tokyo": {"rain": 49.5}, "RJTT": {"reports": 45}, "osaka": {"rain": 49.5}, "RJBB": {"reports": 40}},
-         "warning": {"130000": "warning", "270000": "none"}},
-        {"label": "15:00: 137.5 mm at Tokyo, rain in 102 of 102 reports at Haneda. Under the trigger of 150 mm in a day",
-         "places": {"tokyo": {"rain": 137.5}, "RJTT": {"reports": 102}, "osaka": {"rain": 72.0}, "RJBB": {"reports": 63}},
-         "warning": {"130000": "warning", "270000": "none"}},
-        {"label": "18:00: 169.5 mm at Tokyo (209.5 by midnight), rain in 117 of 117 reports at Haneda, heavy rain warning "
-                  "for Koto. Osaka had 79 mm: not a flood there",
-         "places": {"tokyo": {"rain": 169.5}, "RJTT": {"reports": 117}, "osaka": {"rain": 79.0}, "RJBB": {"reports": 70}},
-         "warning": {"130000": "warning", "270000": "none"}},
+    "flood": [        # Sylhet, Bangladesh, June 2022: the worst floods there in over a century
+        {"label": "Sylhet, Bangladesh, 17 June 2022: 67 mm in the 24 hours to 06:00 at the weather service's gauge; the "
+                  "reanalysis has rain in 24 of 24 hours",
+         "places": {"sylhet": {"rain": 67.0}, "VGSY": {"reports": 24}}, "warning": {}},
+        {"label": "18 June 2022: 109 mm in the 24 hours to 06:00, rain in 24 of 24 hours. Under the trigger of 150 mm in a day",
+         "places": {"sylhet": {"rain": 109.0}, "VGSY": {"reports": 24}}, "warning": {}},
+        {"label": "19 June 2022: 304 mm in the 24 hours to 06:00 at Sylhet, rain in 24 of 24 hours of the reanalysis",
+         "places": {"sylhet": {"rain": 304.0}, "VGSY": {"reports": 24}}, "warning": {}},
     ],
-    "heatwave": [     # 23 July 2018, the day Japan set its record of 41.1 degrees (Kumagaya)
-        {"label": "23 July 2018, 06:00: already 28.7 degrees at 73 % in Tokyo and 28.7 at 81 % in Osaka after a night that "
-                  "never cooled",
-         "places": {"tokyo": {"temp": 28.7, "humi": 73}, "RJTT": {"tmax": 31, "humidity": 73.6},
-                    "osaka": {"temp": 28.7, "humi": 81}, "RJBB": {"tmax": 28, "humidity": 90.4}}},
-        {"label": "12:00: 37.1 degrees at 38 % in Tokyo, 34.4 at 57 % in Osaka; the airports recorded 33 degrees",
-         "places": {"tokyo": {"temp": 37.1, "humi": 38}, "RJTT": {"tmax": 33, "humidity": 69.7},
-                    "osaka": {"temp": 34.4, "humi": 57}, "RJBB": {"tmax": 33, "humidity": 85.9}}},
-        {"label": "14:00: 36.9 degrees at 43 % in Tokyo (39.0 at its highest that day), 35.7 at 51 % in Osaka; Haneda "
-                  "recorded 36 degrees, Kansai 35",
-         "places": {"tokyo": {"temp": 36.9, "humi": 43}, "RJTT": {"tmax": 36, "humidity": 67.6},
-                    "osaka": {"temp": 35.7, "humi": 51}, "RJBB": {"tmax": 35, "humidity": 82.1}}},
+    "heatwave": [     # Paris, 25 July 2019: the day the city set its record of 42.6 degrees
+        {"label": "Paris, 25 July 2019, 06:00: 23.8 degrees at 62 % in the city; Orly airport has recorded 31 at most "
+                  "since midnight",
+         "places": {"paris": {"temp": 23.8, "humi": 62}, "LFPO": {"tmax": 31, "humidity": 49.1}}},
+        {"label": "11:00: 36.4 degrees at 32 % in the city, Orly has recorded 34",
+         "places": {"paris": {"temp": 36.4, "humi": 32}, "LFPO": {"tmax": 34, "humidity": 49.3}}},
+        {"label": "16:00: 40.5 degrees at 16 % in the city, Orly has recorded 42. Paris reached 42.6 that day, its record",
+         "places": {"paris": {"temp": 40.5, "humi": 16}, "LFPO": {"tmax": 42, "humidity": 41.3}}},
     ],
 }
 # What the dashboard's scene needs to know of each replay: its name, the city to look at, and
@@ -473,8 +465,8 @@ PLAYS: Dict[str, List[Dict[str, Any]]] = {
 SCENES: Dict[str, Dict[str, Any]] = {
     "earthquake": {"title": "Great East Japan Earthquake, 11 March 2011", "focus": "tokyo",
                    "epicentre": [142.86, 38.1033], "epicentre_label": "epicentre off Sanriku, 390 km to the north-east"},
-    "flood": {"title": "East Japan floods, 12 October 2019 (rain of Typhoon Hagibis)", "focus": "tokyo"},
-    "heatwave": {"title": "Heatwave of 23 July 2018", "focus": "osaka"},
+    "flood": {"title": "Sylhet floods, Bangladesh, June 2022", "focus": "sylhet"},
+    "heatwave": {"title": "European heatwave, Paris, 25 July 2019", "focus": "paris"},
 }
 RAIN_KINDS = {"advisory": [{"code": official.RAIN_ADVISORY, "status": "発表"}],
               "warning": [{"code": official.RAIN_WARNING, "status": "発表"}],
@@ -531,12 +523,29 @@ def played_clients(hazard_name: str, step: Mapping[str, Any], now: float) -> Tup
     raise ValueError(f"no played demonstration for {hazard_name}")
 
 
+def replay_rules(rules: Mapping[str, Any], cities: Optional[Sequence[str]] = None) -> Dict[str, Any]:
+    """The rules with the wards of the replays added to those the instruments stand for. Only a
+    replay reads with these: a live reading asks wellbian for the wards of `zones` and no other.
+    cities: keep only the wards of these cities, so that a replay reads the place it is about and
+    gives no figure to any other."""
+    out = dict(rules)
+    out["oracle"] = dict(rules["oracle"])
+    instruments = dict(out["oracle"].get("instruments", {}))
+    instruments["zones"] = {**(instruments.get("zones") or {}), **(instruments.get("replay_zones") or {})}
+    if cities is not None:
+        instruments["zones"] = {z: place for z, place in instruments["zones"].items() if place["city"] in cities}
+    out["oracle"]["instruments"] = instruments
+    return out
+
+
 def play_hazard(rules: Mapping[str, Any], hazard_name: str, pause: float = 6.0, attest: Optional[Attest] = None,
                 running: Optional[Callable[[str, Mapping[str, Any]], Mapping[str, str]]] = None,
                 rise: Optional[Rise] = None) -> List[Dict[str, Any]]:
     """Replay a real earthquake, flood or heatwave through the watch: one reading per step, and
     the real path as soon as both signals agree. The typhoon has its own (play, replay_jebi)."""
     steps = PLAYS[hazard_name]
+    if "places" in steps[0]:
+        rules = replay_rules(rules, [name for name in steps[0]["places"] if name.islower()])
     # The day's rain is served to a subscription token only, and sources.evidence picks the call
     # from the credential: the simulated provider is asked as a subscriber, whatever .env holds.
     token = os.environ.get("WELLBIAN_API_KEY")

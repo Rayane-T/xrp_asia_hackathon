@@ -95,6 +95,9 @@ oracle:
       JP-27-113: {city: osaka, station: RJBB, at: [34.711, 135.456]}
       JP-27-125: {city: osaka, station: RJBB, at: [34.610, 135.483]}
       JP-13-108: {city: tokyo, station: RJTT, at: [35.673, 139.817]}   # Koto, on Tokyo Bay: Tokyo, station Haneda
+    replay_zones:               # read only by the replays of real disasters (app/oracle/watch.py), never by a live
+      FR-75-104: {city: paris, station: LFPO, at: [48.855, 2.357]}    # reading: wellbian is not asked for them
+      BD-60-091: {city: sylhet, station: VGSY, at: [24.895, 91.869]}
   # A disaster is attested, then reviewed. In the first hours only the instruments speak and the
   # hazard's own weights apply. As ground reports arrive, each review uses these weights: what
   # people see on the ground now counts most. A review can add aid, never take back what was granted.

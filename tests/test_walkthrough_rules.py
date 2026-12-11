@@ -96,7 +96,7 @@ def test_need_factor_and_need_scores_are_the_ones_the_rules_give_for_the_recorde
     from app import registry
     monkeypatch.setenv("REGISTRY_SALT", "walkthrough")
     raw = re.findall(r'\[(\d+),"(JP-\d\d-\d\d\d)",(\d+),([\d.]+),(\d)', re.search(r"const RAW = (.*?);\n", PAGE, re.S).group(1))
-    rows = registry.synthetic_households()
+    rows = [r for r in registry.synthetic_households() if r["zone_code"].startswith("JP-")]   # the page walks through Japan
     assert len(raw) == len(rows) == 35
     for (number, zone, members, need, prior), row in zip(raw, rows):
         assert (zone, int(members), int(prior)) == (row["zone_code"], row["members"], row["prior_disasters"]), number

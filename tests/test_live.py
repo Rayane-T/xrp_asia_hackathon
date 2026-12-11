@@ -23,7 +23,7 @@ def test_the_scene_gives_every_covered_ward_its_place_and_state_and_how_far_the_
     out = live.scene(RULES, {"JP-27-104": "Konohana"}, shown, check, "earthquake", {"disaster": None})
     assert (out["hazard"], out["step"], out["steps"], out["label"], out["simulated"]) == (
         "earthquake", 2, 3, "The agency alone", True)
-    places = RULES["oracle"]["instruments"]["zones"]
+    places = {**RULES["oracle"]["instruments"]["zones"], **RULES["oracle"]["instruments"]["replay_zones"]}
     assert {w["zone"] for w in out["wards"]} == {z for z, place in places.items() if place.get("at")}
     konohana = next(w for w in out["wards"] if w["zone"] == "JP-27-104")
     assert (konohana["name"], konohana["state"], konohana["figures"], konohana["city"]) == ("Konohana", "partial", "6.5 · 0", "osaka")

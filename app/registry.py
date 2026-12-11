@@ -22,6 +22,8 @@ ZONES = [
     ("JP-27-108", "Taisho", "JP-27"),
     ("JP-27-113", "Nishiyodogawa", "JP-27"),
     ("JP-13-108", "Koto", "JP-13"),
+    ("FR-75-104", "Paris Centre", "FR-75"),    # outside Japan: wards of the replays of real disasters
+    ("BD-60-091", "Sylhet Sadar", "BD-60"),
 ]
 CATEGORIES = ["none", "none", "none", "elderly", "elderly", "child", "disabled"]  # drawn and discarded, see below
 
@@ -165,12 +167,16 @@ def salted_hash(kind: str, value: str) -> str:
     return hmac.new(salt.encode(), f"{kind}:{value}".encode(), hashlib.sha256).hexdigest()
 
 
+HOME = 6      # the wards of Japan, first in ZONES
+ABROAD = 4    # households registered in each ward outside Japan
+
+
 def synthetic_households(count: int = 30, seed: int = 17) -> List[dict]:
     """Deterministic synthetic people, with three fraud fixtures at the end."""
     rng = random.Random(seed)
     rows = []
     for i in range(1, count + 1):
-        zone = ZONES[i % len(ZONES)][0]
+        zone = ZONES[i % HOME][0]   # the first households stay where they were seeded, in Japan
         rows.append(
             dict(
                 key=f"HH-{i:03d}",
@@ -195,6 +201,11 @@ def synthetic_households(count: int = 30, seed: int = 17) -> List[dict]:
         rows.append(dict(key=f"HH-STACK-{n}", national_id=f"SYN-STACK-{n}", zone_code="JP-27-125",
                          address="1-1 JP-27-125 block 1", members=1, prior_disasters=0,
                          situation=UNDESCRIBED, conditions=[]))
+    for code, name, _ in ZONES[HOME:]:
+        for n in range(1, ABROAD + 1):
+            rows.append(dict(key=f"HH-{code}-{n}", national_id=f"SYN-{code}-{n}", zone_code=code,
+                             address=f"{n}-{n + 2} {code} block {n}", members=(1, 2, 4, 3)[n - 1], prior_disasters=0,
+                             situation=UNDESCRIBED, conditions=[]))
     return rows
 
 

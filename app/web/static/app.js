@@ -54,6 +54,19 @@ document.querySelectorAll("form[data-levels]").forEach(function (form) {
       sea: ["Tokyo Bay", 139.90, 35.54],
       names: [["Yokohama", 139.60, 35.47], ["Haneda airport (station)", 139.70, 35.565], ["Chiba", 140.16, 35.61], ["TOKYO", 139.62, 35.70], ["Kawasaki", 139.62, 35.535]] }
   };
+  // Two inland maps for the replays abroad: a ward and the rivers around it.
+  VIEWS.paris = { lon0: 1.624, lat0: 49.040, land: [[[1.5, 48.6], [3.0, 48.6], [3.0, 49.1], [1.5, 49.1]]],
+    rivers: [[[1.95, 48.98], [2.05, 48.95], [2.12, 48.92], [2.17, 48.90], [2.21, 48.87], [2.22, 48.83], [2.25, 48.845], [2.29, 48.86], [2.33, 48.86],
+      [2.36, 48.852], [2.39, 48.835], [2.42, 48.82], [2.46, 48.80], [2.50, 48.77], [2.47, 48.72], [2.52, 48.68]],
+      [[2.42, 48.82], [2.50, 48.83], [2.58, 48.86], [2.68, 48.87], [2.80, 48.88], [2.92, 48.87]]],
+    sea: ["the Seine", 2.10, 48.945],
+    names: [["PARIS", 2.30, 48.895], ["Orly airport (station)", 2.36, 48.725], ["Versailles", 2.13, 48.80], ["Saint-Denis", 2.36, 48.94], ["Marne", 2.72, 48.895]] };
+  VIEWS.sylhet = { lon0: 91.136, lat0: 25.080, land: [[[91.0, 24.6], [92.5, 24.6], [92.5, 25.1], [91.0, 25.1]]],
+    rivers: [[[92.44, 24.99], [92.25, 24.97], [92.08, 24.93], [91.95, 24.905], [91.87, 24.885], [91.76, 24.90], [91.62, 24.95], [91.50, 25.02], [91.40, 25.06], [91.25, 25.03], [91.14, 24.98]],
+      [[92.44, 24.86], [92.20, 24.80], [91.98, 24.73], [91.75, 24.68], [91.50, 24.72], [91.30, 24.80], [91.14, 24.86]],
+      [[91.76, 24.90], [91.72, 24.82], [91.75, 24.68]]],
+    sea: ["Surma", 91.56, 25.00],
+    names: [["SYLHET", 91.99, 24.86], ["Sunamganj", 91.40, 25.035], ["Osmani airport", 91.87, 24.96], ["Kushiyara", 91.52, 24.75], ["Meghalaya hills, India", 92.05, 25.055]] };
   var view = VIEWS.osaka, city = "osaka";
   var TRACK = [[0, 900], [0.25, 700], [0.5, 300], [0.75, 220], [1, 110]];   // distance of the eye from the wards, by progress
   var STORM = 330, GALE = 520;
@@ -114,6 +127,12 @@ document.querySelectorAll("form[data-levels]").forEach(function (form) {
     ctx.fillStyle = sea; ctx.fillRect(-20, -20, W + 40, MAP + 40);
     ctx.fillStyle = "#1b2c33"; ctx.strokeStyle = "#4a6876"; ctx.lineWidth = 1.2;
     view.land.forEach(function (s) { shape(s); ctx.fill(); ctx.stroke(); });
+    var swollen = data && data.hazard === "flood" ? 1 + 5 * Math.min(1, progress) : 1;
+    (view.rivers || []).forEach(function (line) {             // rivers, wider as a flood goes on
+      ctx.strokeStyle = swollen > 1 ? "rgba(40,120,220,0.75)" : "#0c2038"; ctx.lineWidth = 4 * swollen; ctx.lineJoin = "round"; ctx.lineCap = "round";
+      ctx.beginPath(); line.forEach(function (p, i) { if (i) { ctx.lineTo(X(p[0]), Y(p[1])); } else { ctx.moveTo(X(p[0]), Y(p[1])); } }); ctx.stroke();
+    });
+    ctx.lineCap = "butt";
     ctx.fillStyle = "#5d7896"; ctx.font = "italic 13px system-ui, sans-serif"; ctx.textAlign = "center";
     ctx.fillText(view.sea[0], X(view.sea[1]), Y(view.sea[2]));
     ctx.fillStyle = DIM; ctx.font = "12px system-ui, sans-serif";
@@ -245,7 +264,7 @@ document.querySelectorAll("form[data-levels]").forEach(function (form) {
       ctx.fillStyle = DIM; ctx.font = "12px system-ui, sans-serif";
       ctx.fillText(w.figures || "", lx + ctx.measureText(w.name + "    ").width + 6, ly);
     });
-    var far = data ? data.wards.filter(function (w) { return w.city !== city; }) : [], seen = {};
+    var far = data ? data.wards.filter(function (w) { return w.city !== city && w.figures; }) : [], seen = {};
     far = far.filter(function (w) { var k = w.city + w.state; if (seen[k]) { return false; } seen[k] = 1; return true; });
     far.forEach(function (w, i) {                            // wards of another city: off this map
       var text = w.city.charAt(0).toUpperCase() + w.city.slice(1) + (w.city === "tokyo" ? " · " + w.name : " wards") + (w.state === "paid" ? ": paid" : w.state === "running" ? ": already followed" : w.state === "partial" ? ": one signal" : ": not hit") + (w.figures ? "  " + w.figures : "");

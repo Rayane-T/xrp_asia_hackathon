@@ -2,7 +2,7 @@
 import os
 import time
 
-from app.oracle import watch
+from app.oracle import sources, watch
 from app.rules import engine as rules_engine
 
 RULES = rules_engine.load_rules(os.environ["RULES_PATH"])
@@ -148,35 +148,43 @@ def test_the_tohoku_earthquake_pays_koto_once_the_usgs_has_it_and_never_osaka(mo
     assert checks[2]["columns"] == ["Observed by the agency (intensity)", "Confirmed by the USGS (intensity)"]
 
 
-def test_the_floods_of_october_2019_pay_koto_when_the_days_rain_passes_the_trigger(monkeypatch):
+SYLHET, PARIS = "BD-60-091", "FR-75-104"
+
+
+def test_the_sylhet_floods_of_2022_pay_on_the_day_the_gauge_passes_the_trigger(monkeypatch):
     monkeypatch.delenv("WELLBIAN_API_KEY", raising=False)
     checks, sent = played("flood", monkeypatch)
-    koto, bay = [c["zones"][TOKYO_WARD] for c in checks], [c["zones"][BAY_WARD] for c in checks]
-    assert [(z["official"], z["measured"]) for z in koto] == [(49.5, 45), (137.5, 102), (169.5, 117)]
-    assert [z["verdict"] for z in koto] == ["no flood", "no flood", "flood here now"]
-    assert "heavy rain: warning" in koto[2]["bulletin"]
-    assert [z["official"] for z in bay] == [49.5, 72.0, 79.0] and all(z["verdict"] == "no flood" for z in bay)
+    assert all(set(c["zones"]) == {SYLHET} for c in checks)   # the replay reads Sylhet and gives no figure to any other ward
+    ward = [c["zones"][SYLHET] for c in checks]
+    assert [(z["official"], z["measured"]) for z in ward] == [(67.0, 24), (109.0, 24), (304.0, 24)]   # mm, hours with rain
+    assert [z["verdict"] for z in ward] == ["no flood", "no flood", "flood here now"]
     assert [bool(c["disaster"]) for c in checks] == [False, False, True] and checks[2]["disaster"].startswith("FL-SIM-")
-    assert len(sent) == 1 and set(sent[0]["readings"]["primary"]) == {TOKYO_WARD}
+    assert len(sent) == 1 and sent[0]["readings"]["primary"] == {SYLHET: 67.2}
     import os
     assert "WELLBIAN_API_KEY" not in os.environ   # the subscriber's token of the replay is taken back
 
 
-def test_the_heatwave_of_july_2018_pays_every_ward_at_the_first_reading_and_is_followed_after(monkeypatch):
+def test_the_paris_heatwave_of_2019_pays_once_the_city_and_the_airport_both_show_it(monkeypatch):
     monkeypatch.delenv("WELLBIAN_API_KEY", raising=False)
     checks, sent = played("heatwave", monkeypatch)
-    koto, bay = [c["zones"][TOKYO_WARD] for c in checks], [c["zones"][BAY_WARD] for c in checks]
-    assert [(z["official"], z["measured"]) for z in koto] == [(31.5, 34.5), (34.4, 36.4), (35.4, 40.1)]
-    assert [(z["official"], z["measured"]) for z in bay] == [(32.7, 33.2), (35.6, 39.6), (35.9, 41.9)]
-    assert koto[0]["verdict"] == bay[0]["verdict"] == "heatwave here now"
-    assert all("followed by its reviews" in z["verdict"] for z in koto[1:] + bay[1:])
-    assert len(sent) == 1 and sent[0]["hazard"] == "heatwave" and checks[0]["disaster"].startswith("HW-SIM-")
-    assert len(sent[0]["readings"]["primary"]) == 6
+    assert all(set(c["zones"]) == {PARIS} for c in checks)
+    ward = [c["zones"][PARIS] for c in checks]
+    assert [(z["official"], z["measured"]) for z in ward] == [(24.6, 30.2), (32.2, 33.5), (31.6, 41.0)]   # WBGT estimates
+    assert ward[0]["verdict"] == "no heatwave" and ward[1]["verdict"] == "heatwave here now"
+    assert "followed by its reviews" in ward[2]["verdict"]
+    assert len(sent) == 1 and sent[0]["hazard"] == "heatwave" and set(sent[0]["readings"]["primary"]) == {PARIS}
+
+
+def test_a_live_reading_never_asks_for_the_wards_of_the_replays():
+    assert PARIS not in sources.coverage(RULES) and SYLHET not in sources.coverage(RULES)
+    assert {PARIS, SYLHET} <= set(sources.coverage(watch.replay_rules(RULES)))
+    assert set(sources.coverage(watch.replay_rules(RULES, ["sylhet"]))) == {SYLHET}
+    assert RULES["oracle"]["instruments"]["zones"].keys() == sources.coverage(RULES).keys()   # the rules are not changed
 
 
 def test_every_replay_tells_the_scene_its_name_and_where_to_look():
     assert set(watch.SCENES) == set(watch.PLAYS)
-    assert all(told["title"] and told["focus"] in ("osaka", "tokyo") for told in watch.SCENES.values())
+    assert {told["focus"] for told in watch.SCENES.values()} == {"tokyo", "sylhet", "paris"} and all(t["title"] for t in watch.SCENES.values())
     assert watch.SCENES["earthquake"]["epicentre"] == [142.86, 38.1033]
 
 

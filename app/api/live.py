@@ -47,7 +47,7 @@ def scene(rules: Mapping[str, Any], names: Mapping[str, str], shown: Mapping[str
     """Pure. What the animated scene needs, as plain JSON: where each ward is and what the two
     sources say of it, how far the play has got, and what the ledger holds. The browser draws it
     and moves it between two readings (app/web/static/app.js)."""
-    places = rules["oracle"]["instruments"]["zones"]
+    places = watch.replay_rules(rules)["oracle"]["instruments"]["zones"]
     step = STEP.match((check or {}).get("label", ""))
     number, total = (int(step.group(1)), int(step.group(2))) if step else (1, 1)
     disaster = held.get("disaster") or {}

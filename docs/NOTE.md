@@ -1066,31 +1066,32 @@ read where each reached the wards of the registry, like the replay of Typhoon Je
 | # | Decision | Why | Instead of |
 |---|---|---|---|
 | 187 | **Earthquake: the Great East Japan Earthquake, 11 March 2011, 14:46.** The agency's list answers with its own figures: magnitude 9.0, 38.1033 N 142.86 E, 24 km deep, intensity 5 upper in Koto (its stations at Toyo, Morishita and Edagawa) and 3 in the five Osaka wards. The USGS answers with its event `official20110311054624120_30`: M 9.1, 38.297 N 142.373 E, 6 seconds and 48 km from the agency's. Koto is paid at tier 1 (5 upper scores 45); Osaka at 3 is not | A real earthquake that reached a registered ward above the trigger | An invented earthquake under Osaka Bay |
-| 188 | **Flood: 12 October 2019, the rain of Typhoon Hagibis over eastern Japan.** The rain of the day is the hourly record of the agency's Tokyo station summed since midnight (49.5 mm at 09:00, 137.5 at 15:00, 169.5 at 18:00, 209.5 by midnight) and of its Osaka station (49.5, 72, 79). The station signal is the count of Haneda's reports with rain (45 of 45, 102 of 102, 117 of 117) and of Kansai's (40, 63, 70). Koto is paid at 18:00, when the day passes 150 mm | The flood most of the country remembers, and Tokyo's station passed the trigger that day | An invented 320 mm in Osaka |
-| 189 | **Heatwave: 23 July 2018**, the day of the national record. Temperature and humidity are the hourly records of the agency's Tokyo and Osaka stations at 06:00, 12:00 and 14:00; the station signal is the highest temperature and the mean humidity of Haneda's and Kansai's reports up to that hour. With the estimate of WBGT the rules use, all six wards pass the trigger at the first reading, 06:00, and the later readings only ask for a review | The night never cooled: this is what the records give, and it is not arranged to look gradual | Invented temperatures |
+| 188 | **Flood: Sylhet, Bangladesh, June 2022**, the worst floods there in over a century. The rain is the 24-hour total to 06:00 at the Sylhet gauge in the Bangladesh Meteorological Department's daily tables: 67 mm on 17 June, 109 on 18 June, 304 on 19 June. The second signal is the number of hours with rain in the ERA5 reanalysis at Sylhet over the same 24 hours: 24 of 24 each day. The ward is paid on the third day, when the gauge passes 150 mm (score 67, tier 2) | Asked by the owner: a flood from a country where floods are the most common. On 12 October 2019 in Tokyo the same rule also paid (169.5 mm at 18:00); that replay was built first and is in the history of the repository | An invented 320 mm in Osaka |
+| 189 | **Heatwave: Paris, 25 July 2019**, the day the city set its record of 42.6 degrees. The city signal is the ERA5 reanalysis at the centre of Paris, hour by hour (23.8 degrees at 62 % at 06:00, 36.4 at 32 % at 11:00, 40.5 at 16 % at 16:00); the station signal is the highest temperature and the mean humidity of Orly airport's reports up to that hour (31, 34, 42 degrees). With the rules' estimate of WBGT the ward is not paid at 06:00 and is paid at 11:00; the reading of 16:00 only asks for a review | Asked by the owner: a heatwave from Europe. In Japan on 23 July 2018 the same estimate passed the trigger from 06:00 on, which showed nothing building up | Invented temperatures |
+| 189b | Two wards outside Japan are registered for these replays: `FR-75-104` Paris Centre and `BD-60-091` Sylhet Sadar, four households each (`app/registry.py`; `scripts/bootstrap.py` adds them and their wallets to a database that exists, nothing is removed). They are listed under `oracle.instruments.replay_zones`, not `zones`: a live reading never asks wellbian for them, since one city it does not serve would stop the whole reading. A replay reads only the wards of its own place | The aid has to reach registered households for the ledger to move | Paying wards that have no household, or adding cities to the live reading untested |
 | 190 | A replay keeps today's clock, as the plays did, and its label gives the real date and hour. In the earthquake, the reading where the agency is alone is shown before the USGS answers to show one agency alone: the order is ours, the figures are not | The sources judge the age of what they read against the present | Setting the clock back to 2011 |
-| 191 | The scene has a second map, Tokyo Bay, and each replay says where to look and what it is called (`watch.SCENES`); the Tohoku epicentre is off the map and its waves arrive from the north-east | Two of the three replays are paid in Koto | Showing Tokyo as a line of text beside Osaka |
+| 191 | The scene has a map for each place (Osaka Bay, Tokyo Bay, Paris, Sylhet), and each replay says where to look and what it is called (`watch.SCENES`); the Tohoku epicentre is off the map and its waves arrive from the north-east | Each replay is paid in another place | Showing every other place as a line of text beside Osaka |
 
 ### Where the figures come from
 
 Read on 11 December 2026 through the browser, not by the application: the agency's seismic
-intensity database (`data.jma.go.jp/eqdb`, event 20110311144618), its past weather tables for
-the stations Tokyo (47662) and Osaka (47772), the USGS catalogue, and the reports of Haneda
-(RJTT) and Kansai (RJBB) in the archive of the Iowa Environmental Mesonet.
+intensity database (`data.jma.go.jp/eqdb`, event 20110311144618) and the USGS catalogue; the
+daily weather tables of the Bangladesh Meteorological Department published by BAMIS
+(`bamis.gov.bd`, 17, 18 and 19 June 2022); the ERA5 reanalysis through Open-Meteo's archive for
+Sylhet and Paris; the reports of Orly (LFPO) in the archive of the Iowa Environmental Mesonet.
 
 ### What is not established
 
-- That a heavy rain warning was in force for Koto at 18:00 on 12 October 2019. The agency's
-  report on that typhoon says warnings and, for 25 municipalities of Tokyo, a special warning
-  were issued that day; the hour for Koto was not found. The replay takes the warning as in
-  force for Koto and none for Osaka, whose rain is under the trigger either way.
-- The consensus signal is played by the agency's city station and the station signal by the
-  airport. wellbian's consensus did not exist on those days.
-- The WBGT estimate passes the trigger on any humid summer morning. That is a question for the
-  rules, not for the replay.
+- The Sylhet figures were read from the text of the tables' PDF, where columns are flattened.
+  304 mm on 19 June agrees with what was reported at the time; 67 and 109 were not cross-checked.
+- Sylhet's airport has no report in the archive for those days, so the second signal is the
+  reanalysis, a model. The reanalysis gives far less rain than the gauge (64 to 72 mm a day).
+- The city signal in Paris is a reanalysis too; wellbian's consensus did not exist then.
+- No warning is asked for outside Japan: the rules declare a warning source for Japan only.
 
 ### What was run
 
 `tests/test_watch.py`: the three replays give the figures above and attest Koto alone for the
-earthquake and the flood, the six wards for the heatwave. The scene was opened in a headless
-browser for the three. Not run: a replay against a ledger.
+earthquake, Sylhet alone for the flood and Paris alone for the heatwave. The scene was opened in
+a headless browser for the three. Not run: a replay against a ledger, nor `scripts/bootstrap.py`
+with the two new wards.
