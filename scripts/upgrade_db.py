@@ -27,7 +27,8 @@ from app.rules import engine as rules_engine  # noqa: E402
 from app.secrets_store import KeyStore  # noqa: E402
 
 ADDED = [ROOT / "db" / "init" / "02_field_reports.sql", ROOT / "db" / "init" / "02_kyc_sessions.sql",
-         ROOT / "db" / "init" / "02_needs.sql", ROOT / "db" / "init" / "02_gifts.sql"]
+         ROOT / "db" / "init" / "02_needs.sql", ROOT / "db" / "init" / "02_gifts.sql",
+         ROOT / "db" / "init" / "02_hazards.sql"]
 TABLES = ["field_reports", "kyc_sessions", "need_checks", "gifts"]
 
 
