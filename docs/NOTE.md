@@ -1023,3 +1023,22 @@ from the application that reaches GDACS, and an attestation whose evidence carri
 `tests/test_watch.py`, 4 tests more: each play is attested at its last step only, for the five
 wards of Osaka Bay and not for Tokyo. Not run: the three plays from the dashboard against a
 ledger, so no escrow has been created from a played earthquake, flood or heatwave yet.
+
+## 19. The coordinator page: a live view and tabs (11 December 2026)
+
+The coordinator page had grown to nine sections on one screen. It now opens on a live view and
+keeps the rest behind tabs.
+
+| # | Decision | Why | Instead of |
+|---|---|---|---|
+| 180 | The page opens on **Live**: on the left the wards of the latest reading on a small map (`app/api/live.py`, `GET /frag/live`), coloured by the watch's verdict (both signals: paid; one signal: not paid; already followed; nothing), with the steps of the play under it. On the right what the ledger holds for the disaster that reading led to: two signals, the agents' signatures, the attestation, the escrows created, the escrows released, then the latest transactions, each with its link to the explorer | The pitch has to show the disaster and the ledger at the same moment | Reading it across four tables |
+| 181 | The map is SVG drawn by the server, placed from the latitude and longitude of each ward in `rules.yaml`, one panel per city. It is a diagram, not a geographic map | The Content-Security-Policy allows no inline script and no third-party library, and the page refreshes as HTML every two seconds | A map library and tiles from another host |
+| 182 | The other sections sit behind tabs (`/coordinator?tab=reviews`, `funds`, `fraud`, `sources`); `/frag/coordinator` without a tab still returns everything. A form returns to the tab it sits on | One concern per screen; the existing tests of the whole fragment keep their meaning | Collapsible blocks, which the two-second refresh would close again |
+| 183 | `disasters.hazard` accepts `earthquake` (`db/init/01_schema.sql`; `db/init/02_hazards.sql` for a database that exists, applied by `scripts/upgrade_db.py`) | The check listed three hazards, so an attested earthquake could not be recorded | |
+
+### What was run
+
+`tests/test_live.py`, 3 tests. The schema files and `02_hazards.sql` (twice) were applied to a
+local Postgres 16; the live view was rendered there on rows written by hand after the played
+earthquake and flood, and the pages were requested through the application. Not run: the page
+against a ledger, so the escrows and transactions shown in that check were not real ones.

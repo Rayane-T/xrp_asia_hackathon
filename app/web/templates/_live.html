@@ -1,0 +1,57 @@
+{% import "_macros.html" as m %}
+{% set L = ledger %}
+{% for id, status in jobs.items()|reverse %}{% if loop.index <= 1 %}<p class="msg">{{ id }}: {{ status }}</p>{% endif %}{% endfor %}
+<div class="live">
+<section class="scene hz-{{ hazard or 'none' }}">
+  <h2>The disaster {% if hazard %}<span class="hazard">{{ hazard }}</span>{% endif %} {% if check and check.simulated %}<span class="sim">simulated data</span>{% endif %}</h2>
+  {% if check %}<p class="now"><b>{{ check.label or "Reading of the two sources" }}</b></p>
+  {% elif latest %}<p class="now"><b>{{ latest.id }}</b> <span class="muted">started by hand: the wards show the attested score and tier</span></p>
+  {% else %}<p class="now muted">No reading yet. Play a disaster with the buttons above.</p>{% endif %}
+  <svg class="map" viewBox="0 0 {{ width }} {{ height }}" role="img" aria-label="The wards covered, coloured by what the two sources say">
+    {% for p in panels %}
+    <rect class="city" x="{{ p.x + 4 }}" y="4" width="{{ p.width - 8 }}" height="{{ height - 8 }}" rx="8"/>
+    <text class="city-name" x="{{ p.x + 16 }}" y="26">{{ p.city }}</text>
+    {% for w in p.wards %}
+    <g class="ward {{ w.state }}">
+      <title>{{ w.name }} ({{ w.zone }}): {{ w.verdict or "not read" }}</title>
+      <line x1="{{ w.x }}" y1="{{ w.y }}" x2="{{ w.label_x - 6 }}" y2="{{ w.label_y }}"/>
+      {% if w.state == 'paid' %}<circle class="ring" cx="{{ w.x }}" cy="{{ w.y }}" r="18"/><circle class="ring late" cx="{{ w.x }}" cy="{{ w.y }}" r="18"/>{% endif %}
+      <circle class="dot" cx="{{ w.x }}" cy="{{ w.y }}" r="9"/>
+      <text class="name" x="{{ w.label_x }}" y="{{ w.label_y }}">{{ w.name }}</text>
+      <text class="figures" x="{{ w.label_x }}" y="{{ w.label_y + 15 }}">{% if w.read %}{{ w.official }} · {{ w.measured }}{% else %}not read{% endif %}</text>
+    </g>
+    {% endfor %}{% endfor %}
+  </svg>
+  <p class="legend">
+    <span class="key paid"></span>both signals: paid
+    <span class="key partial"></span>one signal only: not paid
+    <span class="key running"></span>already followed
+    <span class="key quiet"></span>nothing
+  </p>
+  {% if columns %}<p class="muted small">Under each ward: {{ columns[0] }} · {{ columns[1] }}. Hover a ward for the verdict.</p>{% endif %}
+  {% if steps %}<ol class="steps">
+    {% for s in steps %}<li class="{{ 'current' if loop.last else '' }}"><span class="muted">{{ s.when }}</span> {{ s.label or "reading" }} <span class="tag {{ 'accept' if 'attested by' in s.outcome or 'raised to a higher tier' in s.outcome else 'inform' }}">{{ s.outcome }}</span></li>{% endfor %}
+  </ol>{% endif %}
+</section>
+<section class="chain">
+  <h2>On the ledger <span class="muted">{{ network }}</span></h2>
+  <ol class="pipeline">
+    <li class="{{ 'done' if paid or L.disaster else 'wait' }}"><b>Two signals agree</b>
+      <span>{% if paid %}{{ paid|join(", ") }}{% elif L.disaster %}instruments read{% else %}not yet: no ward has both signals{% endif %}</span></li>
+    <li class="{{ 'done' if L.signers >= 2 else 'wait' }}"><b>Oracle agents sign</b>
+      <span>{% if L.disaster %}{{ L.signers }} of 3 signed, 2 needed{% else %}waiting{% endif %}</span></li>
+    <li class="{{ 'done' if L.attested else 'wait' }}"><b>Attestation on XRPL</b>
+      <span>{% if L.attested %}{{ L.disaster.id }} {{ m.tx(L.disaster.attestation_hash, explorer) }}{% elif L.disaster %}{{ L.disaster.id }}: being written{% else %}waiting{% endif %}</span></li>
+    <li class="{{ 'done' if L.created else 'wait' }}"><b>Escrows created</b>
+      <span>{% if L.created %}{{ L.created }} escrows · {{ "{:,.2f}".format(L.amount) }} RLUSD locked for the households{% else %}waiting{% endif %}</span></li>
+    <li class="{{ 'done' if L.released else 'wait' }}"><b>Released to survivors</b>
+      <span>{% if L.released %}{{ L.released }} of {{ L.created }} claimed{% elif L.created %}0 of {{ L.created }} claimed: each household releases its own with its identity check{% else %}waiting{% endif %}</span></li>
+  </ol>
+  <h3 class="sub">Latest transactions</h3>
+  <table class="feed">
+    {% for t in L.feed %}<tr><td class="muted">{{ t.at.strftime("%H:%M:%S") }}</td><td><span class="tag {{ t.kind|lower }}">{{ t.kind }}</span></td><td>{{ t.what }}</td><td>{{ m.tx(t.hash, explorer) }}</td></tr>
+    {% else %}<tr><td class="muted">Nothing on the ledger yet.</td></tr>{% endfor %}
+  </table>
+  <p class="muted small">Each line opens the transaction in the ledger's explorer.</p>
+</section>
+</div>

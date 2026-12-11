@@ -1,7 +1,21 @@
 {% extends "base.html" %}
 {% block main %}
 <h1>Coordinator</h1>
+<nav class="tabs">{% for key, name in tabs.items() %}<a href="/coordinator?tab={{ key }}" class="{{ 'on' if key == tab else '' }}">{{ name }}</a>{% endfor %}</nav>
+{% if tab == 'live' %}
 {% if demo %}
+<section class="plays">
+  <span class="muted">Play a disaster with simulated data:</span>
+  <form method="post" action="/watch/simulate" class="inline"><button type="submit">Typhoon</button></form>
+  <form method="post" action="/watch/play/earthquake" class="inline"><button type="submit">Earthquake</button></form>
+  <form method="post" action="/watch/play/flood" class="inline"><button type="submit">Flood</button></form>
+  <form method="post" action="/watch/play/heatwave" class="inline"><button type="submit">Heatwave</button></form>
+  <form method="post" action="/watch/replay" class="inline"><button type="submit" class="ghost">Replay Typhoon Jebi (2018 records)</button></form>
+</section>
+{% endif %}
+<div data-refresh="/frag/live"></div>
+{% else %}
+{% if demo and tab == 'sources' %}
 <section>
   <h2>Inject a simulated disaster <span class="sim">simulation</span></h2>
   <p class="muted">Choose the hazard, then the measured level per zone. Three agents score it, two must co-sign, and the escrows are created from the on-chain attestation.</p>
@@ -27,5 +41,6 @@
   {% else %}<p class="muted">Not configured: set WELLBIAN_API_URL in .env. Until then every disaster is simulated.</p>{% endif %}
 </section>
 {% endif %}
-<div data-refresh="/frag/coordinator"></div>
+<div data-refresh="/frag/coordinator?tab={{ tab }}"></div>
+{% endif %}
 {% endblock %}

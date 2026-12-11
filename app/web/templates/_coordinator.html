@@ -1,10 +1,14 @@
 {% import "_macros.html" as m %}
+{% set tab = tab|default("all") %}
+{% if tab in ('all', 'funds') %}
 <section>
   <h2>Donor pool</h2>
   <div class="stats">
     {% for p in positions %}<div class="stat"><span>{{ p.layer|title }}</span><b>{{ "{:,.2f}".format(p.available) }}</b><span>available · {{ "{:,.2f}".format(p.locked) }} locked in escrow</span></div>{% endfor %}
   </div>
 </section>
+{% endif %}
+{% if tab in ('all', 'sources') %}
 <section>
   <h2>Typhoon watch <span class="tag inform">two signals, same moment</span></h2>
   <p class="muted">A typhoon is paid only when, in one reading, the official bulletin puts the ward inside the storm area ({{ watch_sources }}) and wellbian measures that wind there now (consensus at most {{ watch_max_age }} min old, held down to the station's record). One signal alone pays nothing, and a source that is too old is not read.
@@ -31,6 +35,8 @@
   </div>
   {% else %}<p class="muted">No reading yet.</p>{% endfor %}
 </section>
+{% endif %}
+{% if tab in ('all', 'reviews') %}
 <section>
   <h2>Disasters</h2>
   {% for id, status in jobs.items()|reverse %}{% if loop.index <= 2 %}<p class="msg">{{ id }}: {{ status }}</p>{% endif %}{% endfor %}
@@ -85,6 +91,8 @@
   {% else %}<p class="muted">No disaster attested yet.</p>{% endfor %}
   <p class="muted">Aid follows the evidence. The first attestation is made in minutes from the instruments. Then, each time a batch of ground reports arrives, the three agents review the disaster with every report received so far and decide: no change (signed, no money moves), top up (a zone crosses into a higher tier; each household receives the difference), or hold (reports more than {{ review.hold_gap }} points above the instruments, or a jump of {{ review.hold_tier_jump }} tiers). A hold goes to the council of {{ review.council.members|length }} parties: their agents debate, then {{ review.council.quorum }} parties must sign the same outcome on the ledger. Reviews follow a fixed rhythm and stop at the closing date. Aid already granted is never taken back. When a second disaster reaches a household whose aid from an earlier one is still running, it is not paid twice: it receives what the new disaster gives, with the repeat top-up, less what it already holds.</p>
 </section>
+{% endif %}
+{% if tab in ('all', 'reviews') %}
 <section>
   <h2>Oracle agents: latest decision {% if protocol_disaster %}<span class="muted">{{ protocol_disaster }}</span>{% endif %}</h2>
   <table>
@@ -94,6 +102,8 @@
   </table>
   <p class="muted">Every message is signed by its agent. Two ACCEPT are needed, and the ledger enforces it.</p>
 </section>
+{% endif %}
+{% if tab in ('all', 'funds') %}
 <section>
   <h2>Zones</h2>
   <table>
@@ -101,12 +111,16 @@
     {% for z in zones %}<tr><td>{{ z.name }} <span class="muted">{{ z.zone_code }}</span></td><td class="num">{{ z.households }}</td><td class="num">{{ z.score if z.score is not none else "" }}</td><td>{{ z.tier if z.tier is not none else "" }}</td><td class="muted">{{ z.disaster_id or "" }}</td></tr>{% endfor %}
   </table>
 </section>
+{% endif %}
+{% if tab in ('all', 'funds') %}
 <section>
   <h2>Escrows by state</h2>
   <div class="stats">
     {% for s in states %}<div class="stat"><span>{{ m.state(s.state) }}</span><b>{{ s.n }}</b><span>{{ "{:,.2f}".format(s.total) }} RLUSD</span></div>{% else %}<span class="muted">None yet.</span>{% endfor %}
   </div>
 </section>
+{% endif %}
+{% if tab in ('all', 'fraud') %}
 <section>
   <h2>Fraud queue</h2>
   <table>
@@ -116,6 +130,8 @@
     {% else %}<tr><td colspan="5" class="muted">Nothing held.</td></tr>{% endfor %}
   </table>
 </section>
+{% endif %}
+{% if tab in ('all', 'fraud') %}
 <section>
   <h2>After payout: payment graph</h2>
   {% if demo %}<form class="inline" method="post" action="/coordinator/fraud/scan"><button>Scan paid wallets on the ledger</button></form>{% endif %}
@@ -127,3 +143,4 @@
   </table>
   <p class="muted">A scan only raises a suspicion: nobody is denied on it. Freeze and clawback are issuer powers; they need this explicit confirmation, take back only the amount traced on the ledger, and each use is recorded.</p>
 </section>
+{% endif %}

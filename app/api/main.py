@@ -35,7 +35,10 @@ from app.oracle import attest, council, cycle, field, intake, official, simulate
 from app.rules import engine as rules_engine
 from app.secrets_store import KeyStore
 
+from app.api import live  # noqa: E402  the live view: the map of the reading and the ledger beside it
+
 log = logging.getLogger("api")
+TABS = {"live": "Live", "reviews": "Reviews", "funds": "Funds", "fraud": "Fraud", "sources": "Sources"}
 WEB = Path(__file__).resolve().parent.parent / "web"
 templates = Jinja2Templates(directory=str(WEB / "templates"))  # autoescape on for .html
 app = FastAPI(title="Disaster relief on XRPL", docs_url=None, redoc_url=None, openapi_url=None)
@@ -129,13 +132,14 @@ def home() -> RedirectResponse:
 
 # ---------------------------------------------------------------- coordinator
 @app.get("/coordinator", response_class=HTMLResponse)
-def coordinator(request: Request):
+def coordinator(request: Request, tab: str = "live"):
+    tab = tab if tab in TABS else "live"
     zones = db.query("SELECT zone_code, name FROM zones ORDER BY zone_code")
     hazards = rules_engine.load_rules(get_settings().rules_path)["hazards"]
     rules = rules_engine.load_rules(get_settings().rules_path)
     covered = sources.coverage(rules)
     return templates.TemplateResponse(request, "coordinator.html", _ctx(
-        request, zones=zones, hazards=hazards, scenarios=simulate.SCENARIOS,
+        request, tab=tab, tabs=TABS, zones=zones, hazards=hazards, scenarios=simulate.SCENARIOS,
         live=sources.configured(), live_credit=sources.ATTRIBUTION,
         live_hazards={name: h for name, h in hazards.items() if sources.measure_of(name, rules)},
         live_zones=[dict(z, **covered[z["zone_code"]]) for z in zones if z["zone_code"] in covered],
@@ -144,7 +148,8 @@ def coordinator(request: Request):
 
 
 @app.get("/frag/coordinator", response_class=HTMLResponse)
-def coordinator_fragment(request: Request):
+def coordinator_fragment(request: Request, tab: str = "all"):
+    tab = tab if tab in TABS else "all"
     disasters = db.query(
         "SELECT d.*, (SELECT count(*) FROM allocations a WHERE a.disaster_id = d.id) AS escrows, "
         "(SELECT count(*) FROM allocations a WHERE a.disaster_id = d.id AND a.tranche > 1) AS topups, "
@@ -204,7 +209,21 @@ def coordinator_fragment(request: Request):
         posthoc=db.query(
             "SELECT wallet, rule, detail, created_at FROM fraud_events WHERE stage = 'posthoc' "
             "AND rule IN ('fan_in_collector', 'freeze', 'clawback') ORDER BY id DESC LIMIT 8"),
-        protocol_disaster=latest["disaster_id"] if latest else None))
+        protocol_disaster=latest["disaster_id"] if latest else None, tab=tab))
+
+
+@app.get("/frag/live", response_class=HTMLResponse)
+def live_fragment(request: Request):
+    """The map of the latest reading, and what the ledger holds for the disaster it led to."""
+    rules = rules_engine.load_rules(get_settings().rules_path)
+
+    def signers(disaster_id: str) -> int:
+        rows = cycle.timeline(disaster_id)
+        return rows[0]["signers"] if rows else 0
+
+    return templates.TemplateResponse(request, "_live.html", _ctx(
+        request, jobs={k: v for k, v in _jobs.items() if not k.startswith("needs:")},
+        **live.view(rules, watch.checks(), signers)))
 
 
 def _created(summary: Dict[str, Any]) -> str:
@@ -426,7 +445,7 @@ def sim_ground_reports(disaster_id: str, reports: str = Form(..., max_length=16)
     _jobs[disaster_id] = "new ground reports; the agents are reviewing"
     threading.Thread(target=_review_job, daemon=True, args=(
         disaster_id, lambda: cycle.run_review(disaster_id, cycle.demo_readings(disaster_id, reports)))).start()
-    return RedirectResponse("/coordinator", status_code=303)
+    return RedirectResponse("/coordinator?tab=reviews", status_code=303)
 
 
 # ---------------------------------------------------------------- field agent
@@ -537,7 +556,7 @@ def field_review(disaster_id: str):
         raise HTTPException(status_code=409, detail="a review is waiting for the council")
     _jobs[disaster_id] = "review with the ground reports requested"
     threading.Thread(target=_field_review, args=(disaster_id,), daemon=True).start()
-    return RedirectResponse("/coordinator", status_code=303)
+    return RedirectResponse("/coordinator?tab=reviews", status_code=303)
 
 
 @app.post("/council/{disaster_id}/open")
@@ -551,7 +570,7 @@ def council_open(disaster_id: str):
     threading.Thread(target=_review_job, daemon=True, args=(
         disaster_id, lambda: {"attested": False, "decision": "hold", "reason": "debate opened",
                               "council": cycle.open_council(disaster_id)})).start()
-    return RedirectResponse("/coordinator", status_code=303)
+    return RedirectResponse("/coordinator?tab=reviews", status_code=303)
 
 
 @app.post("/council/{disaster_id}/sign")
@@ -573,7 +592,7 @@ def council_sign(disaster_id: str, party: str = Form(..., max_length=32), outcom
     _jobs[disaster_id] = f"{party} is signing"
     threading.Thread(target=_review_job, daemon=True,
                      args=(disaster_id, lambda: cycle.sign(disaster_id, party, outcome))).start()
-    return RedirectResponse("/coordinator", status_code=303)
+    return RedirectResponse("/coordinator?tab=reviews", status_code=303)
 
 
 @app.post("/coordinator/household/{household_id}/{decision}")
@@ -584,7 +603,7 @@ def review_household(household_id: int, decision: str):
     status = "active" if decision == "approve" else "rejected"
     db.execute("UPDATE households SET status = %s, status_reason = %s WHERE id = %s AND status = 'hold'",
                (status, f"coordinator_{decision}", household_id))
-    return RedirectResponse("/coordinator", status_code=303)
+    return RedirectResponse("/coordinator?tab=fraud", status_code=303)
 
 
 @app.post("/coordinator/fraud/scan")
@@ -592,7 +611,7 @@ def fraud_scan():
     _demo_only()
     rules = rules_engine.load_rules(get_settings().rules_path)
     posthoc.scan(rules)  # flags for review only; nothing is denied until the coordinator confirms
-    return RedirectResponse("/coordinator", status_code=303)
+    return RedirectResponse("/coordinator?tab=fraud", status_code=303)
 
 
 @app.post("/coordinator/fraud/respond")
@@ -607,7 +626,7 @@ def fraud_respond(wallet: str = Form(..., max_length=40)):
     except LookupError:
         raise HTTPException(status_code=404)
     precheck.apply(rules)  # the confirmed wallets are now on the denylist
-    return RedirectResponse("/coordinator", status_code=303)
+    return RedirectResponse("/coordinator?tab=fraud", status_code=303)
 
 
 # ---------------------------------------------------------------- need score

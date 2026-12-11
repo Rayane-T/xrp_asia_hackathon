@@ -43,3 +43,50 @@ td.report { max-width:340px; }
 .report-card p { margin:4px 0; }
 q { font-style:italic; }
 span.tx { font-family:ui-monospace, monospace; font-size:12px; overflow-wrap:anywhere; }
+/* Coordinator: one tab per concern, and the live view (the reading on a map, the ledger beside it). */
+nav.tabs { display:flex; gap:4px; border-bottom:1px solid var(--line); }
+nav.tabs a { padding:7px 14px; color:var(--muted); text-decoration:none; border:1px solid transparent; border-bottom:0; border-radius:8px 8px 0 0; }
+nav.tabs a.on { color:var(--ink); background:var(--card); border-color:var(--line); font-weight:600; margin-bottom:-1px; }
+[data-refresh] { display:grid; gap:16px; }
+.plays { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+.live { display:grid; grid-template-columns:minmax(0, 1.15fr) minmax(0, 1fr); gap:16px; align-items:start; }
+@media (max-width:860px) { .live { grid-template-columns:1fr; } }
+.small { font-size:13px; margin:6px 0 0; }
+.hazard { text-transform:capitalize; padding:1px 10px; border-radius:10px; color:#fff; background:var(--hz); font-weight:600; font-size:13px; }
+.scene { --hz:#5d6672; }
+.hz-typhoon { --hz:#6a3fb5; } .hz-earthquake { --hz:#a3451c; } .hz-flood { --hz:#0b6fb8; } .hz-heatwave { --hz:#c2410c; }
+.now { margin:0 0 8px; min-height:44px; }
+svg.map { width:100%; height:auto; display:block; }
+.map .city { fill:#eef3f8; stroke:var(--line); }
+.map .city-name { font-size:13px; font-weight:600; fill:var(--muted); letter-spacing:.04em; text-transform:uppercase; }
+.map .ward line { stroke:#b9c2cc; stroke-width:1; }
+.map .ward .dot { fill:#c5ccd4; stroke:#fff; stroke-width:2; }
+.map .ward .name { font-size:13px; font-weight:600; fill:var(--ink); }
+.map .ward .figures { font-size:12px; fill:var(--muted); font-variant-numeric:tabular-nums; }
+.map .ward.partial .dot { fill:#e0a030; }
+.map .ward.running .dot { fill:#fff; stroke:var(--hz); stroke-width:3; }
+.map .ward.paid .dot { fill:var(--hz); }
+.map .ward.paid .name { fill:var(--hz); }
+.map .ring { fill:none; stroke:var(--hz); stroke-width:2; transform-box:fill-box; transform-origin:center; animation:pulse 2s ease-out infinite; }
+.map .ring.late { animation-delay:1s; }
+@keyframes pulse { from { transform:scale(.5); opacity:.9; } to { transform:scale(1.7); opacity:0; } }
+@media (prefers-reduced-motion:reduce) { .map .ring { animation:none; opacity:.4; } }
+.legend { margin:6px 0 0; font-size:13px; color:var(--muted); display:flex; gap:6px 4px; flex-wrap:wrap; align-items:center; }
+.key { width:11px; height:11px; border-radius:50%; background:#c5ccd4; display:inline-block; margin-left:10px; }
+.key:first-child { margin-left:0; }
+.key.paid { background:var(--hz); } .key.partial { background:#e0a030; } .key.running { background:#fff; border:3px solid var(--hz); }
+ol.steps { list-style:none; margin:12px 0 0; padding:0; border-top:1px solid var(--line); font-size:13px; }
+ol.steps li { padding:5px 0 5px 10px; border-left:3px solid var(--line); margin-top:6px; color:var(--muted); }
+ol.steps li.current { border-left-color:var(--hz); color:var(--ink); }
+ol.pipeline { list-style:none; margin:0 0 4px; padding:0; counter-reset:step; }
+ol.pipeline li { counter-increment:step; position:relative; padding:0 0 14px 38px; }
+ol.pipeline li::before { content:counter(step); position:absolute; left:0; top:0; width:24px; height:24px; border-radius:50%; border:2px solid var(--line); background:#fff; color:var(--muted); font-size:12px; font-weight:600; display:flex; align-items:center; justify-content:center; }
+ol.pipeline li::after { content:""; position:absolute; left:13px; top:28px; bottom:0; width:2px; background:var(--line); }
+ol.pipeline li:last-child::after { display:none; }
+ol.pipeline li.done::before { content:"\2713"; background:var(--ok); border-color:var(--ok); color:#fff; }
+ol.pipeline li.done::after { background:var(--ok); }
+ol.pipeline li b { display:block; }
+ol.pipeline li span { color:var(--muted); font-size:13px; }
+ol.pipeline li.wait b { color:var(--muted); font-weight:500; }
+table.feed td { font-size:13px; padding:4px 6px; }
+.attestation { color:var(--ok); } .escrowcreate { color:var(--accent); } .escrowfinish { color:var(--ok); } .escrowcancel { color:var(--warn); }
