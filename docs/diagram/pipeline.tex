@@ -1,0 +1,95 @@
+\documentclass[tikz,border=10pt]{standalone}
+\usepackage[T1]{fontenc}
+\usepackage{xcolor}
+\usetikzlibrary{arrows.meta,positioning,fit,backgrounds,shapes.geometric,shapes.misc}
+
+% Two palettes: light by default, dark when \darkmode is defined (see pipeline-dark.tex).
+% The canvas is transparent; pagebg only backs the arrow labels and matches GitHub's page.
+\ifdefined\darkmode
+\definecolor{srcfill}{HTML}{0C2D48}\definecolor{srcline}{HTML}{38BDF8}\definecolor{srctext}{HTML}{E0F2FE}
+\definecolor{agfill}{HTML}{2E1F5E}\definecolor{agline}{HTML}{A78BFA}\definecolor{agtext}{HTML}{EDE9FE}
+\definecolor{offfill}{HTML}{3F2A06}\definecolor{offline}{HTML}{F59E0B}\definecolor{offtext}{HTML}{FEF3C7}
+\definecolor{ledfill}{HTML}{0F3D24}\definecolor{ledline}{HTML}{4ADE80}\definecolor{ledtext}{HTML}{DCFCE7}
+\definecolor{moneyfill}{HTML}{15803D}\definecolor{moneyline}{HTML}{86EFAC}
+\definecolor{srcbg}{HTML}{0B1D2E}\definecolor{ledbg}{HTML}{0B2416}
+\definecolor{ink}{HTML}{CBD5E1}\definecolor{pagebg}{HTML}{0D1117}
+\else
+\definecolor{srcfill}{HTML}{E0F2FE}\definecolor{srcline}{HTML}{0284C7}\definecolor{srctext}{HTML}{0C4A6E}
+\definecolor{agfill}{HTML}{EDE9FE}\definecolor{agline}{HTML}{7C3AED}\definecolor{agtext}{HTML}{3B0764}
+\definecolor{offfill}{HTML}{FEF3C7}\definecolor{offline}{HTML}{D97706}\definecolor{offtext}{HTML}{78350F}
+\definecolor{ledfill}{HTML}{DCFCE7}\definecolor{ledline}{HTML}{16A34A}\definecolor{ledtext}{HTML}{14532D}
+\definecolor{moneyfill}{HTML}{16A34A}\definecolor{moneyline}{HTML}{14532D}
+\definecolor{srcbg}{HTML}{F0F9FF}\definecolor{ledbg}{HTML}{F0FDF4}
+\definecolor{ink}{HTML}{334155}\definecolor{pagebg}{HTML}{FFFFFF}
+\fi
+
+\begin{document}
+\sffamily\hyphenpenalty=10000 \exhyphenpenalty=10000 \tolerance=10000
+\begin{tikzpicture}[
+  >={Stealth[length=2.6mm,width=2mm]},
+  box/.style={draw,line width=0.7pt,rounded corners=3pt,align=center,
+              text width=3.9cm,minimum height=1.25cm,inner sep=4pt,font=\small},
+  source/.style={box,rounded corners=0.6cm,fill=srcfill,draw=srcline,text=srctext},
+  agent/.style={box,fill=agfill,draw=agline,text=agtext},
+  offchain/.style={box,fill=offfill,draw=offline,text=offtext},
+  ledger/.style={box,fill=ledfill,draw=ledline,text=ledtext},
+  money/.style={box,fill=moneyfill,draw=moneyline,text=white,line width=0.9pt},
+  flow/.style={->,line width=0.7pt,draw=ink,rounded corners=4pt},
+  main/.style={flow,line width=1.6pt},
+  side/.style={flow,dashed},
+  lbl/.style={font=\scriptsize,text=ink,fill=pagebg,inner sep=2pt,rounded corners=1pt},
+  title/.style={font=\small\bfseries},
+]
+
+% Evidence
+\node[source] (S1) at (0,0)   {\textbf{Official agency}\\JMA bulletin, intensity or warning};
+\node[source] (S2) at (5,0)   {\textbf{Independent measurement}\\wellbian or USGS};
+\node[source] (S3) at (10,0)  {\textbf{Field agents}\\signed ground reports};
+
+% Off the ledger
+\node[agent,chamfered rectangle,chamfered rectangle xsep=8pt,rounded corners=0pt]
+      (W) at (2.5,-2.7) {\textbf{Watch}\\both signals current and above the trigger};
+\node[agent]    (AG)    at (2.5,-5.4)   {\textbf{Oracle committee}\\three agents, signed messages};
+\node[offchain,trapezium,trapezium left angle=78,trapezium right angle=102,rounded corners=0pt,
+      text width=3.3cm] (RULES) at (-3.4,-11) {\textbf{rules.yaml}\\tiers, donor conditions, caps, windows};
+\node[offchain] (ENG)   at (2.5,-11)    {\textbf{Disbursement engine}\\fraud pre-check, amounts};
+\node[offchain,rounded corners=0.6cm] (ID) at (2.5,-16.6) {\textbf{Identity check}};
+
+% On the ledger
+\node[ledger] (ATT) at (10,-8.3)    {\textbf{Attestation per ward}\\2 of 3 multisig};
+\node[ledger] (HC)  at (16.6,-8.3)  {\textbf{Hold council}\\3 of 5 multisig};
+\node[money,rounded corners=0.6cm] (D) at (16.6,-11) {\textbf{Donors}\\national, prefecture, NGO, community};
+\node[money,cylinder,shape border rotate=90,aspect=0.18,rounded corners=0pt,text width=3.3cm]
+      (V) at (16.6,-13.8) {\textbf{Single Asset Vault}\\shared pool};
+\node[money]  (E)   at (10,-13.8)   {\textbf{Token escrows in Batches}\\one per household and donor};
+\node[ledger] (C)   at (10,-16.6)   {\textbf{RELIEF\_VERIFIED}\\credential};
+\node[money,rounded corners=0.6cm] (H) at (16.6,-16.6) {\textbf{Household wallet}};
+
+% Groups
+\begin{scope}[on background layer]
+  \node[fit=(S1)(S2)(S3),inner sep=12pt,inner ysep=16pt,yshift=5pt,rounded corners=6pt,
+        draw=srcline!55,dashed,fill=srcbg] (SRC) {};
+  \node[fit=(ATT)(HC)(D)(V)(E)(C)(H),inner sep=14pt,inner ysep=18pt,yshift=6pt,rounded corners=6pt,
+        draw=ledline,line width=1.1pt,fill=ledbg] (XRPL) {};
+\end{scope}
+\node[title,text=srctext,anchor=north west] at ([xshift=6pt,yshift=-3pt]SRC.north west) {Evidence, off the ledger};
+\node[title,text=ledtext,anchor=north west] at ([xshift=6pt,yshift=-3pt]XRPL.north west) {XRP Ledger};
+
+% Flows
+\draw[flow] (S1.south) -- (W.north west);
+\draw[flow] (S2.south) -- (W.north east);
+\draw[main] (W) -- (AG);
+\draw[side] (S3.south) |- node[lbl,pos=0.78] {later reviews: top up or hold} (AG.east);
+\draw[main] (AG.south) |- node[lbl,pos=0.75] {two of three sign} (ATT.west);
+\draw[side] (ATT) -- node[lbl] {review held} (HC);
+\draw[main] ([xshift=-10mm]ATT.south) |- node[lbl,pos=0.75] {re-read from the ledger} (ENG.east);
+\draw[flow] (RULES) -- (ENG);
+\draw[main] (ENG.south) |- node[lbl,pos=0.75] {creates} (E.west);
+\draw[flow] (D) -- node[lbl] {deposit} (V);
+\draw[flow] (V) -- node[lbl] {funds} (E);
+\draw[side] ([xshift=10mm]E.north) |- node[lbl,pos=0.3] {expired: refunded to its donor} (D.west);
+\draw[flow] (ID) -- (C);
+\draw[flow] (C) -- node[lbl] {releases the secret} (E);
+\draw[main] ([xshift=15mm]E.south) -- ++(0,-0.75) -| node[lbl,pos=0.25] {claimed: paid} (H.north);
+\end{tikzpicture}
+\end{document}
