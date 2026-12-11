@@ -5,7 +5,7 @@ household in the affected wards has its aid locked for it on the ledger within m
 aid can only end in two ways: paid to the verified household, or returned to the donor that
 funded it.
 
-**[▶ Watch the demo video](https://youtu.be/2PmkW1yaTso)**
+**[▶ Watch the demo video](https://youtu.be/wWbmaM4ahW4)**
 
 Built for the XRP Asia hackathon (BCK26), played with 43 synthetic households in eight wards:
 five on Osaka Bay, one in Tokyo, one in Paris and one in Sylhet, Bangladesh. It runs on Devnet,
