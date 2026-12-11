@@ -281,7 +281,7 @@ document.querySelectorAll("form[data-levels]").forEach(function (form) {
     ctx.fillStyle = "rgba(8,16,30,0.92)"; ctx.fillRect(0, 0, W, 72);
     ctx.textAlign = "left"; ctx.font = "600 14px system-ui, sans-serif";
     if (!data || !data.hazard) {
-      ctx.fillStyle = DIM; ctx.fillText(data && data.playing ? "Starting: " + data.playing + "…" : "No reading yet. Play a disaster with the buttons above.", 16, 24);
+      ctx.fillStyle = DIM; ctx.fillText(data && data.playing ? "Starting: " + data.playing + "…" : "No disaster in progress. Play one with the buttons above.", 16, 24);
       return;
     }
     var name = data.title || data.hazard.charAt(0).toUpperCase() + data.hazard.slice(1), w = ctx.measureText(name).width + 20;
@@ -303,7 +303,7 @@ document.querySelectorAll("form[data-levels]").forEach(function (form) {
 
   function ledger(t, dt) {
     var L = data ? data.ledger : { signers: 0, created: 0, released: 0 }, any = wards().some(function (w) { return w.state === "paid"; });
-    var done = [any || !!L.disaster, L.signers >= 2, !!L.attested, L.created > 0, L.released > 0];
+    var done = [any || !!L.disaster, L.signers >= 2 || !!L.attested, !!L.attested, L.created > 0, L.released > 0];
     if (counted < L.created) {
       var before = Math.floor(counted);
       counted = Math.min(L.created, counted + Math.max(L.created / 2.5, 4) * dt);
@@ -314,7 +314,7 @@ document.querySelectorAll("form[data-levels]").forEach(function (form) {
       }
     } else { counted = L.created; }
     var notes = [any ? "in this reading" : L.disaster ? "instruments read" : "not yet",
-      L.disaster ? L.signers + " of 3 signed, 2 needed" : "waiting",
+      L.signers >= 2 || (L.disaster && !L.attested) ? L.signers + " of 3 signed, 2 needed" : L.attested ? "quorum reached" : any ? "being asked" : "waiting",
       L.attested ? L.disaster : L.disaster ? "being written" : "waiting",
       L.created ? Math.floor(counted) + " escrows" + (counted >= L.created ? " · " + Math.round(L.amount).toLocaleString("en") + " RLUSD" : "") : "waiting",
       L.released ? L.released + " of " + L.created + " claimed" : L.created ? "0 of " + L.created + " claimed" : "waiting"];

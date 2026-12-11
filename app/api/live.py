@@ -19,6 +19,7 @@ STEP = re.compile(r"^(\d+)/(\d+) ")   # a played reading is labelled "2/4 ..."
 STATES = {"paid": "both signals: paid", "partial": "one signal only: not paid",
           "running": "already followed by a disaster", "quiet": "nothing"}
 FEED = 7
+STARTED = time.time()   # disasters older than this process are not drawn on the map
 
 
 def _figure(value: Any) -> str:
@@ -114,17 +115,21 @@ def _born(disaster: Mapping[str, Any]) -> float:
 
 
 def view(rules: Mapping[str, Any], checks: Sequence[Mapping[str, Any]],
-         signers_of: Any) -> Dict[str, Any]:
+         signers_of: Any, since: float = 0) -> Dict[str, Any]:
     """Everything the live fragment shows. The map follows whichever is newer: the watch's latest
     reading, or the latest disaster on record (one injected by hand has no reading)."""
     names = {z["zone_code"]: z["name"] for z in db.query("SELECT zone_code, name FROM zones")}
     disaster = db.one("SELECT * FROM disasters ORDER BY created_at DESC LIMIT 1")
     check = checks[-1] if checks else None
     born = _born(disaster) if disaster else 0
+    if disaster and born < since:         # left by an earlier session: the page opens on a calm map,
+        disaster, born = None, 0          # not on a disaster nobody started
     if check and disaster and check.get("disaster") != disaster["id"] and born > check["at"]:
         check = None                      # a disaster started after the reading: the map shows it
     quiet = bool(check) and not check.get("disaster")   # a reading that attested nothing: nothing on the ledger for it
     on_ledger = None if quiet else disaster
+    if check and check.get("disaster"):   # the reading's own disaster, or nothing while it is being written:
+        on_ledger = db.one("SELECT * FROM disasters WHERE id = %s", (check["disaster"],))   # never an earlier one
     if quiet:   # unless its wards are already followed by a disaster: then that one is what the ledger holds
         named = NAMED.search(" ".join([check.get("outcome", "")] + [z.get("verdict", "") for z in check["zones"].values()]))
         on_ledger = db.one("SELECT * FROM disasters WHERE id = %s", (named.group(0),)) if named else None

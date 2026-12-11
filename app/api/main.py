@@ -219,7 +219,7 @@ def _live() -> Dict[str, Any]:
         rows = cycle.timeline(disaster_id)
         return rows[0]["signers"] if rows else 0
 
-    return live.view(rules, watch.checks(), signers)
+    return live.view(rules, watch.checks(), signers, live.STARTED)
 
 
 @app.get("/frag/live", response_class=HTMLResponse)

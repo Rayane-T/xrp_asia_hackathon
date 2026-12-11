@@ -279,6 +279,10 @@ def tick(rules: Mapping[str, Any], client: Optional[httpx.Client] = None,
                             for role, values in read["readings"].items()}
                 prefix = rules["hazards"][name]["prefix"]
                 check["disaster"] = f"{prefix}-{'SIM' if simulated else 'LIVE'}-{int(time.time())}"
+                # Shown before the ledger is asked: signing and paying take a while, and a
+                # dashboard that waits for them jumps from nothing to the attestation.
+                check["outcome"] = "two signals agree: the agents are asked to sign"
+                _checks.append(check)
                 out = (attest or _attest_and_pay)(check["disaster"], name, readings, read["basis"], simulated)
                 if out.get("attested"):
                     summary = out.get("summary") or {}
@@ -291,7 +295,8 @@ def tick(rules: Mapping[str, Any], client: Optional[httpx.Client] = None,
         except Exception as exc:  # details stay in the server log
             log.exception("watch reading failed")
             check["outcome"] = f"failed: {type(exc).__name__}"
-        _checks.append(check)
+        if not any(c is check for c in _checks):
+            _checks.append(check)
     return check
 
 

@@ -210,3 +210,15 @@ def test_a_play_stops_at_its_next_pause_when_another_is_asked(monkeypatch):
     finally:
         watch.halt(False)
     assert len(checks) == 1
+
+
+def test_the_last_reading_is_shown_before_the_ledger_answers():
+    seen = []
+
+    def attest(disaster_id, *rest):
+        seen.append([c["disaster"] for c in watch.checks()][-1] == disaster_id)
+        return {"attested": True, "signers": ["a", "b"]}
+
+    checks = watch.play(RULES, pause=0, attest=attest, running=NOBODY)
+    assert seen == [True] and checks[-1]["outcome"].startswith("attested by")
+    assert sum(c["disaster"] == checks[-1]["disaster"] for c in watch.checks()) == 1
