@@ -1,5 +1,5 @@
 {% extends "base.html" %}
 {% block main %}
 <h1>Donor: {{ layer|title }}</h1>
-<div data-refresh="/frag/donor/{{ layer }}"></div>
+<div data-refresh="/frag/donor/{{ layer }}"><p class="muted">Reading the ledger, a few seconds…</p></div>
 {% endblock %}

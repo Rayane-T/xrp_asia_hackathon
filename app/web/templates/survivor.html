@@ -2,7 +2,7 @@
 {% block main %}
 <h1>Household #{{ h.id }} <span class="muted">{{ h.zone_code }}</span></h1>
 {% if msg %}<p class="msg">{{ msg }}</p>{% endif %}
-<div data-refresh="/frag/survivor/{{ h.id }}"></div>
+<div data-refresh="/frag/survivor/{{ h.id }}"><p class="muted">Reading the ledger, a few seconds…</p></div>
 <section>
   <h2>Verify identity and claim</h2>
   <form method="post" action="/survivor/{{ h.id }}/verify">

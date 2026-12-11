@@ -26,7 +26,7 @@
   {% else %}<p class="muted">Sending is enabled in demo mode only: this prototype has no login, and the server signs for the agent.</p>{% endif %}
   <p class="muted">Your report is read by a scorer that turns it into a damage estimate from 0 to 100. That estimate is one of three sources in the next review: it can raise the aid of a zone, never lower it, and an estimate far above the instruments is held for the council.</p>
 </section>
-<div data-refresh="/frag/field?agent={{ me.name|urlencode }}&amp;disaster={{ current.id|urlencode }}"></div>
+<div data-refresh="/frag/field?agent={{ me.name|urlencode }}&amp;disaster={{ current.id|urlencode }}"><p class="muted">Reading the ledger, a few seconds…</p></div>
 {% endif %}
 </div>
 {% endblock %}

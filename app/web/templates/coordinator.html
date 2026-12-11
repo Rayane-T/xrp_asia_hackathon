@@ -17,7 +17,7 @@
   <canvas data-scene="/live.json" width="1100" height="470" role="img" aria-label="The disaster over Osaka Bay as the play goes, and the ledger's steps under it"></canvas>
   <p class="muted small">Schematic maps, drawn by hand. The figures of a replay are the published records of that day; the motion follows its readings, and the ledger track lights up as each step is recorded.</p>
 </section>
-<div data-refresh="/frag/live"></div>
+<div data-refresh="/frag/live"><p class="muted">Reading the ledger, a few seconds…</p></div>
 {% else %}
 {% if demo and tab == 'sources' %}
 <section>
@@ -45,6 +45,6 @@
   {% else %}<p class="muted">Not configured: set WELLBIAN_API_URL in .env. Until then every disaster is simulated.</p>{% endif %}
 </section>
 {% endif %}
-<div data-refresh="/frag/coordinator?tab={{ tab }}"></div>
+<div data-refresh="/frag/coordinator?tab={{ tab }}"><p class="muted">Reading the ledger, a few seconds…</p></div>
 {% endif %}
 {% endblock %}
