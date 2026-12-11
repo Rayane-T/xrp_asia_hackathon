@@ -98,6 +98,14 @@ def ledger(disaster: Optional[Mapping[str, Any]], signers: int) -> Dict[str, Any
     return out
 
 
+def _born(disaster: Mapping[str, Any]) -> float:
+    """When the disaster was started, by the application's clock where its name carries it
+    (TY-SIM-1796972307): the database may run on another machine whose clock differs, and a
+    disaster wrongly taken for newer than the latest reading would hide that reading."""
+    stamp = str(disaster["id"]).rsplit("-", 1)[-1]
+    return float(stamp) if stamp.isdigit() and len(stamp) >= 9 else disaster["created_at"].timestamp()
+
+
 def view(rules: Mapping[str, Any], checks: Sequence[Mapping[str, Any]],
          signers_of: Any) -> Dict[str, Any]:
     """Everything the live fragment shows. The map follows whichever is newer: the watch's latest
@@ -105,7 +113,7 @@ def view(rules: Mapping[str, Any], checks: Sequence[Mapping[str, Any]],
     names = {z["zone_code"]: z["name"] for z in db.query("SELECT zone_code, name FROM zones")}
     disaster = db.one("SELECT * FROM disasters ORDER BY created_at DESC LIMIT 1")
     check = checks[-1] if checks else None
-    born = disaster["created_at"].timestamp() if disaster else 0
+    born = _born(disaster) if disaster else 0
     if check and disaster and check.get("disaster") != disaster["id"] and born > check["at"]:
         check = None                      # a disaster started after the reading: the map shows it
     quiet = bool(check) and not check.get("disaster")   # a reading that attested nothing: nothing on the ledger for it

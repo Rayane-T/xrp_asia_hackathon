@@ -33,8 +33,9 @@ document.querySelectorAll("form[data-levels]").forEach(function (form) {
   if (!canvas || !canvas.getContext) { return; }
   var ctx = canvas.getContext("2d"), W = 1100, H = 470, MAP = 390;
   var LON0 = 134.72, LAT0 = 34.80, KY = MAP / 0.38, KX = KY * 0.824;
-  var COLORS = { typhoon: "#6a3fb5", earthquake: "#a3451c", flood: "#0b6fb8", heatwave: "#c2410c" };
-  var STATE = { partial: "#e0a030", quiet: "#aab3bd" };
+  var COLORS = { typhoon: "#ffcf5a", earthquake: "#ff8a5c", flood: "#5cb8ff", heatwave: "#ffa23c" };
+  var STATE = { partial: "#e0a030", quiet: "#6f8296" };
+  var INK = "#e6edf5", DIM = "#8aa1b8", PANEL = "rgba(11,20,36,0.9)", OK = "#3ddc97";
   var LAND = [[134.72, 34.705], [134.99, 34.645], [135.07, 34.635], [135.13, 34.645], [135.19, 34.675], [135.26, 34.70],
     [135.34, 34.715], [135.40, 34.70], [135.43, 34.688], [135.405, 34.665], [135.43, 34.64], [135.45, 34.60],
     [135.44, 34.575], [135.42, 34.54], [135.39, 34.51], [135.36, 34.48], [135.33, 34.45], [135.30, 34.42],
@@ -96,39 +97,57 @@ document.querySelectorAll("form[data-levels]").forEach(function (form) {
   }
 
   function base() {
-    ctx.fillStyle = "#cfe3f1"; ctx.fillRect(0, 0, W, MAP);
-    ctx.fillStyle = "#e9ecdf"; ctx.strokeStyle = "#b8c0a8"; ctx.lineWidth = 1.5;
+    var sea = ctx.createLinearGradient(0, 0, 0, MAP); sea.addColorStop(0, "#081425"); sea.addColorStop(1, "#050b16");
+    ctx.fillStyle = sea; ctx.fillRect(-20, -20, W + 40, MAP + 40);
+    ctx.fillStyle = "#1b2c33"; ctx.strokeStyle = "#4a6876"; ctx.lineWidth = 1.2;
     [LAND, AWAJI, AIRPORT].forEach(function (s) { shape(s); ctx.fill(); ctx.stroke(); });
-    ctx.fillStyle = "#7d94a6"; ctx.font = "italic 13px system-ui, sans-serif"; ctx.textAlign = "center";
+    ctx.fillStyle = "#5d7896"; ctx.font = "italic 13px system-ui, sans-serif"; ctx.textAlign = "center";
     ctx.fillText("Osaka Bay", X(135.2), Y(34.56));
-    ctx.fillStyle = "#8a917c"; ctx.font = "12px system-ui, sans-serif";
+    ctx.fillStyle = DIM; ctx.font = "12px system-ui, sans-serif";
     ctx.fillText("Awaji", X(134.94), Y(34.47)); ctx.fillText("Kobe", X(135.19), Y(34.71)); ctx.fillText("Sakai", X(135.50), Y(34.555));
     ctx.fillText("Kansai airport (station)", X(135.24), Y(34.452)); ctx.fillText("OSAKA", X(135.60), Y(34.50));
   }
 
-  function typhoon(t, p) {
-    var c = centre(), d = along(p), x = c[0] - 0.75 * d, y = c[1] + 0.66 * d, hue = COLORS.typhoon;
-    ctx.fillStyle = rgba(hue, 0.08); ctx.strokeStyle = rgba(hue, 0.55); ctx.lineWidth = 1.5; ctx.setLineDash([7, 6]);
-    ctx.beginPath(); ctx.arc(x, y, GALE, 0, 7); ctx.fill(); ctx.stroke();
-    ctx.setLineDash([]); ctx.fillStyle = rgba(hue, 0.16); ctx.strokeStyle = rgba(hue, 0.8);
-    ctx.beginPath(); ctx.arc(x, y, STORM, 0, 7); ctx.fill(); ctx.stroke();
-    ctx.lineJoin = "round";
-    [[18, 0.22], [10, 0.4], [4, 0.75]].forEach(function (pass) {   // cloud bands turning counter-clockwise around the eye
-      ctx.strokeStyle = "rgba(255,255,255," + pass[1] + ")"; ctx.lineWidth = pass[0];
-      for (var arm = 0; arm < 5; arm++) {
-        ctx.beginPath();
-        for (var s = 0; s <= 90; s++) {
-          var a = arm * 1.2566 - t * 0.0009 - s * 0.045, r = 14 + s * 3;
-          ctx.lineTo(x + r * Math.cos(a), y - r * Math.sin(a));
-        }
-        ctx.stroke();
-      }
+  // The wind as the first animation drew it: short streaks carried by the wind field, turning
+  // counter-clockwise around the eye and coloured by their speed.
+  var trail = document.createElement("canvas"), tx = trail.getContext("2d"), grains = [];
+  trail.width = W; trail.height = MAP;
+  for (var g = 0; g < 900; g++) { grains.push({ x: Math.random() * W, y: Math.random() * MAP, life: Math.random() * 3 }); }
+  function windAt(x, y, ex, ey) {
+    var dx = x - ex, dy = y - ey, r = Math.max(8, Math.sqrt(dx * dx + dy * dy)), peak = 80;
+    var speed = 46 * (r < peak ? r / peak : Math.pow(peak / r, 0.62));
+    var u = (dy / r) * 0.95 - (dx / r) * 0.3, v = (-dx / r) * 0.95 - (dy / r) * 0.3;
+    return [u * speed, v * speed, speed];
+  }
+  function windColour(s) { return s < 14 ? "#3fa7b5" : s < 24 ? "#7fd68a" : s < 32 ? "#e8d26a" : "#ff8fc0"; }
+  function typhoon(t, p, dt) {
+    var c = centre(), d = along(p), x = c[0] - 0.75 * d, y = c[1] + 0.66 * d, buckets = {};
+    var shield = ctx.createRadialGradient(x, y, 0, x, y, 460);       // the cloud shield, with the eye dark in its middle
+    shield.addColorStop(0, "rgba(5,11,22,0.9)"); shield.addColorStop(0.035, "rgba(5,11,22,0.75)"); shield.addColorStop(0.1, "rgba(205,218,228,0.34)");
+    shield.addColorStop(0.45, "rgba(190,205,216,0.16)"); shield.addColorStop(1, "rgba(190,205,216,0)");
+    ctx.fillStyle = shield; ctx.fillRect(0, 0, W, MAP);
+    tx.globalCompositeOperation = "destination-out"; tx.fillStyle = "rgba(0,0,0," + Math.min(0.5, dt * 3.2) + ")"; tx.fillRect(0, 0, W, MAP);
+    tx.globalCompositeOperation = "source-over"; tx.lineWidth = 1.6; tx.lineCap = "round";
+    grains.forEach(function (q) {
+      var w = windAt(q.x, q.y, x, y), nx = q.x + w[0] * 3.6 * dt, ny = q.y + w[1] * 3.6 * dt, col = windColour(w[2]);
+      (buckets[col] || (buckets[col] = [])).push(q.x, q.y, nx, ny);
+      q.x = nx; q.y = ny; q.life -= dt;
+      if (q.life < 0 || nx < -20 || nx > W + 20 || ny < -20 || ny > MAP + 20) { q.x = Math.random() * W; q.y = Math.random() * MAP; q.life = 1.5 + Math.random() * 3; }
     });
-    ctx.fillStyle = "#cfe3f1"; ctx.strokeStyle = hue; ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.arc(x, y, 9, 0, 7); ctx.fill(); ctx.stroke();
-    ctx.fillStyle = hue; ctx.font = "600 12px system-ui, sans-serif"; ctx.textAlign = "center";
-    if (y - STORM > 60) { ctx.fillText("storm area", x, y - STORM + 16); }
-    if (y - GALE > 60) { ctx.fillText("gale area", x, y - GALE + 16); }
+    Object.keys(buckets).forEach(function (col) {
+      var b = buckets[col]; tx.strokeStyle = col; tx.beginPath();
+      for (var i = 0; i < b.length; i += 4) { tx.moveTo(b[i], b[i + 1]); tx.lineTo(b[i + 2], b[i + 3]); }
+      tx.stroke();
+    });
+    ctx.globalAlpha = 0.9; ctx.drawImage(trail, 0, 0); ctx.globalAlpha = 1;
+    ctx.setLineDash([10, 8]); ctx.lineWidth = 2; ctx.strokeStyle = "#ffcf5a";
+    ctx.beginPath(); ctx.arc(x, y, STORM, 0, 7); ctx.stroke();
+    ctx.lineWidth = 1.5; ctx.strokeStyle = "rgba(143,199,255,0.6)"; ctx.beginPath(); ctx.arc(x, y, GALE, 0, 7); ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.font = "600 13px system-ui, sans-serif"; ctx.textAlign = "center";
+    if (y - STORM > 62) { ctx.fillStyle = "#ffcf5a"; ctx.fillText("storm area, 25 m/s or more", x, y - STORM - 8); }
+    if (y - GALE > 62) { ctx.fillStyle = "#8fc7ff"; ctx.fillText("gale area, 15 m/s", x, y - GALE - 8); }
+    ctx.fillStyle = "#ffcf5a"; ctx.beginPath(); ctx.arc(x, y, 4, 0, 7); ctx.fill();
   }
 
   function earthquake(t, p, strong) {
@@ -152,12 +171,12 @@ document.querySelectorAll("form[data-levels]").forEach(function (form) {
   }
 
   function flood(t, p) {
-    ctx.fillStyle = "rgba(40,60,90," + 0.32 * p + ")"; ctx.fillRect(0, 0, W, MAP);
+    ctx.fillStyle = "rgba(70,95,125," + 0.3 * p + ")"; ctx.fillRect(0, 0, W, MAP);
     wards().forEach(function (w) {
       var wet = w.state === "quiet" ? 0.35 : 1, r = (14 + 58 * p) * wet + 3 * Math.sin(t / 600 + X(w.lon));
-      ctx.fillStyle = rgba(COLORS.flood, 0.28 * p + 0.08); ctx.beginPath(); ctx.arc(X(w.lon) - 6, Y(w.lat), r, 0, 7); ctx.fill();
+      ctx.fillStyle = "rgba(40,140,255," + (0.3 * p + 0.08) + ")"; ctx.beginPath(); ctx.arc(X(w.lon) - 6, Y(w.lat), r, 0, 7); ctx.fill();
     });
-    ctx.strokeStyle = "rgba(255,255,255," + (0.35 + 0.4 * p) + ")"; ctx.lineWidth = 1.3; ctx.beginPath();
+    ctx.strokeStyle = "rgba(170,210,255," + (0.3 + 0.45 * p) + ")"; ctx.lineWidth = 1.3; ctx.beginPath();
     for (var i = 0, n = 50 + 380 * p; i < n; i++) {
       var x = (i * 97.31 + t * 0.09) % (W + 60) - 30, y = (i * 53.77 + t * (0.5 + (i % 7) * 0.03)) % MAP;
       ctx.moveTo(x, y); ctx.lineTo(x - 4, y + 13);
@@ -169,7 +188,7 @@ document.querySelectorAll("form[data-levels]").forEach(function (form) {
     var c = centre(), g = ctx.createRadialGradient(c[0], c[1], 20, c[0], c[1], 520);
     g.addColorStop(0, "rgba(214,48,20," + 0.62 * p + ")"); g.addColorStop(0.5, "rgba(240,140,30," + 0.38 * p + ")"); g.addColorStop(1, "rgba(250,200,80,0)");
     ctx.fillStyle = g; ctx.fillRect(0, 0, W, MAP);
-    ctx.strokeStyle = "rgba(255,255,255," + 0.5 * p + ")"; ctx.lineWidth = 1.5;
+    ctx.strokeStyle = "rgba(255,225,170," + 0.55 * p + ")"; ctx.lineWidth = 1.5;
     for (var row = 0; row < 7; row++) {                   // the air shimmering over the city
       var y0 = c[1] - 105 + row * 35 - (t / 60) % 35;
       ctx.beginPath();
@@ -189,55 +208,55 @@ document.querySelectorAll("form[data-levels]").forEach(function (form) {
     var list = wards().slice().sort(function (a, b) { return b.lat - a.lat; }), hue = colour();
     list.forEach(function (w, i) {
       var x = X(w.lon), y = Y(w.lat), lx = 712, ly = 96 + i * 34;
-      ctx.strokeStyle = "rgba(60,70,80,0.45)"; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(lx - 8, ly - 4); ctx.stroke();
+      ctx.strokeStyle = "rgba(200,215,230,0.5)"; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(lx - 8, ly - 4); ctx.stroke();
       if (w.state === "paid") {
         for (var k = 0; k < 2; k++) {
           var q = ((t / 2000) + k * 0.5) % 1;
           ctx.strokeStyle = rgba(hue, 0.9 * (1 - q)); ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x, y, 7 + 22 * q, 0, 7); ctx.stroke();
         }
       }
-      ctx.fillStyle = w.state === "paid" ? hue : w.state === "running" ? "#fff" : STATE[w.state] || STATE.quiet;
-      ctx.strokeStyle = w.state === "running" ? hue : "#fff"; ctx.lineWidth = w.state === "running" ? 3 : 2;
+      ctx.fillStyle = w.state === "paid" ? hue : w.state === "running" ? "#0b1424" : STATE[w.state] || STATE.quiet;
+      ctx.strokeStyle = w.state === "running" ? hue : "#0b1424"; ctx.lineWidth = w.state === "running" ? 3 : 2;
       ctx.beginPath(); ctx.arc(x, y, 7, 0, 7); ctx.fill(); ctx.stroke();
       var text = w.name + (w.figures ? "   " + w.figures : "");
       ctx.font = "600 13px system-ui, sans-serif"; ctx.textAlign = "left";
       var width = ctx.measureText(text).width + 14;
-      ctx.fillStyle = "rgba(255,255,255,0.88)"; ctx.fillRect(lx - 7, ly - 17, width, 24);
-      ctx.fillStyle = w.state === "paid" ? hue : "#1b1f24"; ctx.fillText(w.name, lx, ly);
-      ctx.fillStyle = "#5d6672"; ctx.font = "12px system-ui, sans-serif";
+      ctx.fillStyle = PANEL; ctx.fillRect(lx - 7, ly - 17, width, 24);
+      ctx.fillStyle = w.state === "paid" ? hue : INK; ctx.fillText(w.name, lx, ly);
+      ctx.fillStyle = DIM; ctx.font = "12px system-ui, sans-serif";
       ctx.fillText(w.figures || "", lx + ctx.measureText(w.name + "    ").width + 6, ly);
     });
     var far = data ? data.wards.filter(function (w) { return w.city !== "osaka"; }) : [];
     far.forEach(function (w, i) {                            // wards of another city: off this map
       var lx = 930, ly = 96 + i * 34, text = w.city.charAt(0).toUpperCase() + w.city.slice(1) + " · " + w.name + (w.state === "paid" ? ": paid" : ": calm");
       ctx.font = "12px system-ui, sans-serif"; ctx.textAlign = "left";
-      ctx.fillStyle = "rgba(255,255,255,0.88)"; ctx.fillRect(lx - 20, ly - 17, ctx.measureText(text).width + 30, 24);
+      ctx.fillStyle = PANEL; ctx.fillRect(lx - 20, ly - 17, ctx.measureText(text).width + 30, 24);
       ctx.fillStyle = w.state === "paid" ? hue : STATE.quiet; ctx.beginPath(); ctx.arc(lx - 9, ly - 5, 5, 0, 7); ctx.fill();
-      ctx.fillStyle = "#1b1f24"; ctx.fillText(text, lx, ly);
+      ctx.fillStyle = INK; ctx.fillText(text, lx, ly);
     });
   }
 
   function header(p) {
     var hue = colour();
-    ctx.fillStyle = "rgba(255,255,255,0.92)"; ctx.fillRect(0, 0, W, 52);
+    ctx.fillStyle = "rgba(8,16,30,0.92)"; ctx.fillRect(0, 0, W, 52);
     ctx.textAlign = "left"; ctx.font = "600 14px system-ui, sans-serif";
     if (!data || !data.hazard) {
-      ctx.fillStyle = "#5d6672"; ctx.fillText("No reading yet. Play a disaster with the buttons above.", 16, 24);
+      ctx.fillStyle = DIM; ctx.fillText(data && data.playing ? "Starting: " + data.playing + "…" : "No reading yet. Play a disaster with the buttons above.", 16, 24);
       return;
     }
     var name = data.hazard.charAt(0).toUpperCase() + data.hazard.slice(1), w = ctx.measureText(name).width + 20;
-    ctx.fillStyle = hue; ctx.fillRect(14, 9, w, 22); ctx.fillStyle = "#fff"; ctx.fillText(name, 24, 25);
-    ctx.fillStyle = "#1b1f24"; ctx.fillText("Reading " + data.step + " of " + data.steps, 24 + w, 25);
-    ctx.font = "13px system-ui, sans-serif"; ctx.fillStyle = "#3a4450";
-    var label = data.label || "", room = W - (150 + w) - (data.simulated ? 120 : 16);
+    ctx.fillStyle = hue; ctx.fillRect(14, 9, w, 22); ctx.fillStyle = "#0b1424"; ctx.fillText(name, 24, 25);
+    ctx.fillStyle = INK; ctx.fillText("Reading " + data.step + " of " + data.steps, 24 + w, 25);
+    ctx.font = "13px system-ui, sans-serif"; ctx.fillStyle = "#c3d2e6";
+    var label = (data.playing && data.playing !== data.hazard ? "(" + data.playing + " is starting) " : "") + (data.label || ""), room = W - (150 + w) - (data.simulated ? 170 : 16);
     while (label.length > 8 && ctx.measureText(label).width > room) { label = label.slice(0, -4) + "…"; }
     ctx.fillText(label, 140 + w, 25);
-    if (data.simulated) { ctx.textAlign = "right"; ctx.fillStyle = "#a15c00"; ctx.fillText("simulated data", W - 16, 25); }
-    ctx.fillStyle = "#d8dde3"; ctx.fillRect(16, 41, W - 32, 3);    // the play's time bar, one tick per reading
+    if (data.simulated) { ctx.textAlign = "right"; ctx.fillStyle = "#ffcf5a"; ctx.fillText(data.playing ? "playing · simulated data" : "simulated data", W - 16, 25); }
+    ctx.fillStyle = "#24364d"; ctx.fillRect(16, 41, W - 32, 3);    // the play's time bar, one tick per reading
     ctx.fillStyle = hue; ctx.fillRect(16, 41, (W - 32) * Math.min(p, 1), 3);
     for (var i = 1; i <= data.steps && data.steps <= 60; i++) {
       var x = 16 + (W - 32) * i / data.steps;
-      ctx.fillStyle = i <= data.step ? hue : "#aab3bd"; ctx.fillRect(x - 1, 37, 2, 11);
+      ctx.fillStyle = i <= data.step ? hue : "#4a6076"; ctx.fillRect(x - 1, 37, 2, 11);
     }
     ctx.beginPath(); ctx.arc(16 + (W - 32) * Math.min(p, 1), 42.5, 5, 0, 7); ctx.fillStyle = hue; ctx.fill();
   }
@@ -259,29 +278,29 @@ document.querySelectorAll("form[data-levels]").forEach(function (form) {
       L.attested ? L.disaster : L.disaster ? "being written" : "waiting",
       L.created ? Math.floor(counted) + " escrows" + (counted >= L.created ? " · " + Math.round(L.amount).toLocaleString("en") + " RLUSD" : "") : "waiting",
       L.released ? L.released + " of " + L.created + " claimed" : L.created ? "0 of " + L.created + " claimed" : "waiting"];
-    ctx.fillStyle = "#fff"; ctx.fillRect(0, MAP, W, H - MAP);
-    ctx.fillStyle = "#d8dde3"; ctx.fillRect(0, MAP, W, 1);
+    ctx.fillStyle = "#0b1424"; ctx.fillRect(0, MAP, W, H - MAP);
+    ctx.fillStyle = "#24364d"; ctx.fillRect(0, MAP, W, 1);
     for (var i = 0; i < 5; i++) {
       var x = 130 + i * 215, y = 425;
-      if (i) { ctx.fillStyle = done[i] ? "#1a7f4b" : "#d8dde3"; ctx.fillRect(x - 215 + 13, y - 1, 189, 2); }
+      if (i) { ctx.fillStyle = done[i] ? OK : "#24364d"; ctx.fillRect(x - 215 + 13, y - 1, 189, 2); }
     }
     for (i = 0; i < 5; i++) {
       x = 130 + i * 215; y = 425;
       ctx.beginPath(); ctx.arc(x, y, 12, 0, 7);
-      ctx.fillStyle = done[i] ? "#1a7f4b" : "#fff"; ctx.fill(); ctx.strokeStyle = done[i] ? "#1a7f4b" : "#c5ccd4"; ctx.lineWidth = 2; ctx.stroke();
-      ctx.fillStyle = done[i] ? "#fff" : "#5d6672"; ctx.font = "600 12px system-ui, sans-serif"; ctx.textAlign = "center";
+      ctx.fillStyle = done[i] ? OK : "#0b1424"; ctx.fill(); ctx.strokeStyle = done[i] ? OK : "#4a6076"; ctx.lineWidth = 2; ctx.stroke();
+      ctx.fillStyle = done[i] ? "#0b1424" : DIM; ctx.font = "600 12px system-ui, sans-serif"; ctx.textAlign = "center";
       ctx.fillText(done[i] ? "✓" : String(i + 1), x, y + 4);
-      ctx.fillStyle = done[i] ? "#1b1f24" : "#5d6672"; ctx.font = (done[i] ? "600 " : "") + "13px system-ui, sans-serif";
+      ctx.fillStyle = done[i] ? INK : DIM; ctx.font = (done[i] ? "600 " : "") + "13px system-ui, sans-serif";
       ctx.fillText(NODES[i], x, y - 20);
-      ctx.fillStyle = "#5d6672"; ctx.font = "12px system-ui, sans-serif"; ctx.fillText(notes[i], x, y + 30);
+      ctx.fillStyle = DIM; ctx.font = "12px system-ui, sans-serif"; ctx.fillText(notes[i], x, y + 30);
     }
-    ctx.textAlign = "left"; ctx.fillStyle = "#5d6672"; ctx.font = "600 11px system-ui, sans-serif"; ctx.fillText("XRPL", 10, 429);
+    ctx.textAlign = "left"; ctx.fillStyle = DIM; ctx.font = "600 11px system-ui, sans-serif"; ctx.fillText("XRPL", 10, 429);
     coins = coins.filter(function (c) { return t - c.born < 1100; });
     coins.forEach(function (c) {                              // one dot per escrow, from the ledger to its ward
       var q = (t - c.born) / 1100;
       if (q < 0) { return; }
       var e = q * q * (3 - 2 * q), x = c.from[0] + (c.to[0] - c.from[0]) * e, y = c.from[1] + (c.to[1] - c.from[1]) * e - 40 * Math.sin(Math.PI * e);
-      ctx.fillStyle = "rgba(26,127,75," + (1 - q * 0.4) + ")"; ctx.beginPath(); ctx.arc(x, y, 4, 0, 7); ctx.fill();
+      ctx.fillStyle = "rgba(61,220,151," + (1 - q * 0.4) + ")"; ctx.beginPath(); ctx.arc(x, y, 4, 0, 7); ctx.fill();
     });
   }
 
@@ -307,7 +326,7 @@ document.querySelectorAll("form[data-levels]").forEach(function (form) {
       ctx.translate(k * Math.sin(t / 23), k * Math.cos(t / 31));
     }
     base();
-    if (data && data.hazard === "typhoon") { typhoon(clock, progress); }
+    if (data && data.hazard === "typhoon") { typhoon(clock, progress, reduced ? 0 : dt); }
     if (data && data.hazard === "earthquake") { earthquake(reduced ? since + 900 : t, progress, strong); }
     if (data && data.hazard === "flood") { flood(clock, progress); }
     if (data && data.hazard === "heatwave") { heatwave(clock, progress); }

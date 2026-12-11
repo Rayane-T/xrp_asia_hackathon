@@ -226,13 +226,15 @@ def _live() -> Dict[str, Any]:
 def live_fragment(request: Request):
     """The steps of the latest reading, and what the ledger holds for the disaster it led to."""
     return templates.TemplateResponse(request, "_live.html", _ctx(
-        request, jobs={k: v for k, v in _jobs.items() if not k.startswith("needs:")}, **_live()))
+        request, jobs={k: v for k, v in _jobs.items() if not k.startswith("needs:")},
+        playing=PLAY_NAMES.get(_playing["mode"], _playing["mode"]),
+        refused=PLAY_NAMES.get(_playing["refused"], _playing["refused"]), **_live()))
 
 
 @app.get("/live.json")
 def live_scene() -> JSONResponse:
     """The same reading as plain figures, for the animated scene (app/web/static/app.js)."""
-    return JSONResponse(_live()["scene"])
+    return JSONResponse(dict(_live()["scene"], playing=PLAY_NAMES.get(_playing["mode"], _playing["mode"])))
 
 
 def _created(summary: Dict[str, Any]) -> str:
@@ -343,11 +345,17 @@ async def live_disaster(request: Request):
 _watch_busy = threading.Lock()
 
 
+_playing: Dict[str, str] = {"mode": "", "refused": ""}   # what the watch is playing now, and a play asked meanwhile
+PLAY_NAMES = {"simulated": "typhoon", "jebi": "typhoon", "live": ""}
+
+
 def _watch_job(mode: str) -> None:
     """One reading of the typhoon watch asked from the dashboard ('live'), the invented typhoon
     ('simulated') or the replay of Typhoon Jebi ('jebi')."""
     if not _watch_busy.acquire(blocking=False):
-        return  # a reading is already running: a second one would only repeat it
+        _playing["refused"] = mode  # a reading is already running: a second one would only repeat it
+        return
+    _playing.update(mode=mode, refused="")
     try:
         rules = rules_engine.load_rules(get_settings().rules_path)
         if mode == "jebi":
@@ -361,6 +369,7 @@ def _watch_job(mode: str) -> None:
     except Exception:
         log.exception("typhoon watch failed")
     finally:
+        _playing.update(mode="", refused="")
         _watch_busy.release()
 
 

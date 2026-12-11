@@ -90,7 +90,8 @@ ol.pipeline li span { color:var(--muted); font-size:13px; }
 ol.pipeline li.wait b { color:var(--muted); font-weight:500; }
 table.feed td { font-size:13px; padding:4px 6px; }
 .attestation { color:var(--ok); } .escrowcreate { color:var(--accent); } .escrowfinish { color:var(--ok); } .escrowcancel { color:var(--warn); }
-.stage { padding:0; overflow:hidden; }
+.stage { padding:0; overflow:hidden; background:#0b1424; border-color:#0b1424; }
+.stage p.muted { color:#8aa1b8; }
 .stage canvas { display:block; width:100%; height:auto; }
 .stage p { margin:6px 12px 8px; }
 table.wards { margin-top:4px; }
