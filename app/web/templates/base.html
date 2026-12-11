@@ -15,7 +15,7 @@
   <a href="/survivor">Survivor</a>
   {% for l in layers %}<a href="/donor/{{ l }}">Donor: {{ l|title }}</a>{% endfor %}
   <a href="/give">Give</a>
-  <span class="net">network: {{ network }}{% if demo %} · demo mode{% endif %}</span>
+  <span class="net">network: {{ network }}</span>
 </header>
 <main>{% block main %}{% endblock %}</main>
 <script src="/static/app.js"></script>
