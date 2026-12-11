@@ -797,3 +797,57 @@ Not run: the demo with the Claude voice (the figures above are the scripted ones
 where households 6 and 8 were discussed by Claude their amounts differ: at 55.5 household 6 is
 paid at 1.1 and not 1.25, and at 50 household 8 is no longer paid by the NGO); a disaster paid on
 Devnet since the committee exists; the audit on Devnet with the need scores.
+
+## 13. The need score follows from published conditions (11 December 2026)
+
+The jury's remark, reported by the project owner on 11 December 2026: with the need committee,
+agents still took part of the decision, inside rules and a band, and that part was not
+transparent. What the jury wants is that when given conditions are met, they amount to a given
+result for that person. The project owner chose to let the conditions set the score and to keep
+the agents only as a check, and decided that no person has to confirm a score: if the
+conditions are met, that is enough. This section replaces decisions 150, 151, 153 and 154;
+149 (a paragraph per household) and 152 (the steps and the NGO's floor) stand.
+
+### What changed
+
+| # | Decision | Why | Instead of |
+| --- | --- | --- | --- |
+| 155 | The registry records, for each household, which conditions of a published list apply to it (`households.conditions`). The list is in `rules.yaml` under `needs.conditions`: 29 conditions on health, isolation and access, each with a fixed number of points, some negative (family nearby, regular visits, a building made for disasters, savings or insurance) | A condition is a fact someone can check at the door, and its weight is public before any disaster | Agents reading a paragraph and proposing figures |
+| 156 | The need score is the baseline (40, plus 5 for a person living alone, 5 for four members or more, 5 for an earlier disaster) plus the points of the recorded conditions, held between 0 and 100 (`rules.engine.need_breakdown`). No band, no negotiation, no stored score: the engine recomputes it from the record each time it computes a grant | Two households with the same record have the same score, and anyone can redo the sum. This is what the jury asked for | A score settled by discussion inside a band of 20 points |
+| 157 | The agents no longer set or move anything. For each household they compare the record with the paragraph (`app/needs/check.py`): one agent on health, one on isolation, one on access say for every condition of their subject whether the paragraph shows it and quote its words; a contradictor looks for words that take a condition back. Plain code strikes a quote that is not in the paragraph and lists each condition as supported, unsupported (recorded, not shown) or unrecorded (shown, not recorded). The scripted voice remains the default for the demo and the model voice falls back to it | Reading free text is what agents are good at, and a registry has mistakes in it. Kept where it cannot hurt: an agent that reads badly produces a wrong flag, never a wrong amount | Removing the agents; letting a flag change the score |
+| 158 | A mismatch is a flag for whoever keeps the registry, shown on the dashboard, and changes no amount. No person confirms a score before payment. Decided by the project owner on 11 December 2026 | Aid must not wait for a review, and the conditions are the decision | A human confirmation of each score; a hold on flagged households |
+| 159 | The memo of every escrow carries the score (`n`) and the codes of the conditions it was computed with (`nc`), and the hash of the household's record check when there is one (`na`). The audit recomputes the score from the codes and the published points, and checks the amount and the NGO's floor against it. When records have been checked, one transaction of the programme account anchors the digest of the checks | The step from conditions to amount can be checked from the ledger and `rules.yaml` alone. A condition code says little about a person next to a salted household hash, but it is more than a bare score: see below | Only the hash of a discussion on the ledger |
+| 160 | Two records of the synthetic registry are wrong on purpose, so the check has something to find: household 10 has a chronic condition its paragraph does not show, household 15 lacks the fragile income its paragraph shows | A check that never flags anything proves nothing in a demo | A registry where every record matches |
+
+Open point for a real deployment: the condition codes in an escrow's memo are public, next to
+a salted household hash and a wallet address. Someone who knows which wallet belongs to a
+household learns its recorded conditions, health included. The demo keeps the codes on the
+ledger because the jury asked for the conditions to be visible; a real programme would more
+likely publish a hash of the list and show the list to the household and to auditors only.
+
+### To do on an existing set-up
+
+`scripts/upgrade_db.py` adds `households.conditions` and the `need_checks` table, fills the
+conditions of the synthetic households, and drops the committee's table and scores.
+`scripts/assess.py --all` then checks every record. Escrows created before this change carry
+a score with no condition codes; the audit checks their amount against the score as before
+and has no conditions to recompute it from.
+
+### What was run
+
+On 11 December 2026:
+
+| What | Result |
+| --- | --- |
+| Tests that need no ledger, on a Postgres of their own | 295 passed, none failed, none skipped, `tests/test_gifts_db.py` (7 tests) included |
+| The pages `/needs` and `/needs/6`, `/needs/10`, `/needs/15` | They render: the score line by line with the points of each condition, the codes on record, the check with the words quoted, the findings. Household 6: 69, grant x1.25, reaches the NGO layer. Household 8: 47, with two conditions that take points off |
+| Bootstrap on a fresh local standalone node with Postgres 16, from a fresh clone of the commit, `NEEDS_VOICE=scripted` | The 35 records were checked and the hashes anchored in one transaction. Two records flagged, the two that are wrong on purpose: household 10 (`chronic_condition` unsupported) and household 15 (`low_income` unrecorded). Scores: 55 for household 1, 69 for household 6, 47 for household 8; 12 of the 25 households of the bay reach 55 |
+| The demo of `docs/DEMO_SCRIPT.md` through the dashboard's routes, on those accounts under `rules.yaml` | "Replay Typhoon Jebi (2018)": the first four readings refused. 13:15 (29.3 m/s): attested by AgentA and AgentB, escrows there 27 seconds after the button, scores 56.2 to 57.0 on the five wards (tier 1), nothing in Tokyo, 50 escrows for 25 households, 27,200.25 locked, from the state and the prefecture. 13:30 (41.2 m/s): early review, scores 65.7 to 66.4 (tier 2), 62 more escrows of which 12 from the NGO (7,020.00), 112 escrows and 47,820.37 in all for 25 households. Household 1: five grants, wrong identity refused, right one releases the five, 1,650. Fraud queue: 31 rejected, 32 to 35 on hold, no escrow for any of them. Flood on Minato (300 mm, score 65.5, tier 2) and Suminoe (450 mm, score 84.4, tier 3): 18 escrows (4,480.00), 10 households already reached, 8 receive the difference and 2 nothing (household 1: 165, 66 and 99). All 125 unclaimed escrows expired and returned; pools back to 99,175, 29,670 and 19,505, down by exactly the 1,650 released; community layer empty |
+| `scripts/audit.py` on those accounts | 130 escrows checked, 3 attestations and reviews, no finding. The audit recomputed each score from the condition codes in the memo |
+| Full suite on a fresh local node, ledger tests included | 334 tests, all at once: 327 passed, none failed, 7 skipped. The 7 are `tests/test_gifts_db.py`: since commit a0800ac it leaves itself out of a database that mirrors a real ledger, so it no longer disturbs the ledger tests and there was no need to run the suite a second time without it. A first run on a node published on another port had one failure, `tests/test_oracle_ledger.py::test_review_cycle_no_change_hold_council_decision_and_top_up`, because that test's audit reads the local node at its default address `127.0.0.1:5005`; on a fresh node at that address it passes |
+| The owner's database of the Devnet demo accounts | `households` and `need_assessments` dumped first, outside the repository. `scripts/upgrade_db.py` applied: conditions filled, `need_checks` created, the committee's table and scores dropped. `scripts/assess.py --all --no-ledger` with the scripted voice: 35 records checked, households 10 and 15 flagged. The checks are stored; their hashes were not anchored on Devnet |
+
+Not run: the anchoring of the 35 checks on Devnet (it waits for the project owner's word); a
+disaster paid on Devnet since the score follows from the conditions; the audit on Devnet with
+the condition codes; the record check through Claude (the scripted voice checked every record
+above).

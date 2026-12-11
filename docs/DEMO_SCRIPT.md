@@ -20,14 +20,10 @@ returned to its donor if nobody claims it.
   NGO escrows are created at about 1:50 and expire five minutes later. For a video of under five minutes, **cut once**
   where the table says so and resume when the countdown on the NGO page is near zero. For a
   live demo, talk through the questions below while it runs down.
-- Numbers below are those of a run on a local node on 10 December 2026, with the need
-  committee in its scripted voice (`NEEDS_VOICE=scripted` in `.env` at bootstrap). They are the
-  same on every run with the same registry and that voice: only the transaction hashes change.
-- Sitting the committee through Claude for a household
-  (`python scripts/assess.py --household 6 --voice model`, same for 8) can move that household's
-  need score, and so its amounts and whether the NGO pays it. The project owner decided on
-  10 December 2026 to show two or three households discussed by Claude and keep the rest
-  scripted. Household #1, whose amounts are quoted below, stays scripted.
+- Numbers below are those of a run on a local node on 11 December 2026. They are the same on
+  every run with the same registry: a household's need score is arithmetic on the conditions
+  recorded for it, so no agent and no model can change an amount. Only the transaction hashes
+  change.
 
 ## What to say exactly about what is real
 
@@ -56,13 +52,13 @@ dashboard have run on a local node. **Say exactly that, no more.**
 | 0:15 | "Typhoon watch" section. Press **Read both sources now** (skip if offline) | "Funds unlock only if two things are true at the same moment. The Japan Meteorological Agency says a typhoon is active and this ward is inside its storm area. And a weather data provider measures that wind in the city right now. Today, for real: no typhoon in the agency's list, a few metres a second in Osaka. Nothing is paid." |
 | 0:30 | Press **Replay Typhoon Jebi (2018)** (the whole replay takes about 80 seconds). Four readings appear, six seconds apart, each with its verdict per ward | "There is no typhoon in December, so we replay a real one through the same code: Typhoon Jebi, 4 September 2018. Two real records, at their real times. The agency's own track of the typhoon, and the wind Kansai airport reported that morning, from a public archive at Iowa State University. 9 a.m. in Osaka: the centre is 300 km away, 6 metres a second at the airport. Nothing. 11 a.m.: 14 metres a second. Nothing. Noon: the agency puts Osaka inside the storm area, but the airport measures 19. Not paid. 1 p.m.: 24, one metre short. Not paid." |
 | 0:50 | Fifth reading, about thirty seconds later: "typhoon here now" on the five wards of the bay, "no typhoon" in Tokyo. Then the "Oracle agents: latest decision" table | "1:15 p.m.: the airport reports 29 metres a second, inside the agency's storm area. Both signals, together. Only now do the agents sign: one for the agency, one for the wind. Each recomputes the proposal before signing. Two signatures out of three, and the ledger itself checks that quorum: the committee account has no master key. Nobody pressed a button to declare the disaster. This is tier 1: 50 escrows, from the state and the prefecture." |
-| 1:20 | Sixth reading, about thirty seconds later: "stronger now: tier 1 to 2" on the five wards, "61 escrows created". Donor pool: locked amounts. Zones: tier 2 | "1:30 p.m.: the airport reports 41 metres a second, its last report before it went under water. The typhoon is stronger on wards that are already paid. It is not a second disaster: the watch asks the same agents for a review, they sign again, and every household receives the difference. Tier 2, so the NGO now pays its share, to the households whose need score reaches 55. 111 escrows for 25 households. Reviews normally follow a fixed rhythm, six hours, so that nobody can push payments up in bursts. The rules allow one exception: once per typhoon, one tier, from the two instruments only, never from a ground report." |
+| 1:20 | Sixth reading, about thirty seconds later: "stronger now: tier 1 to 2" on the five wards, "62 escrows created". Donor pool: locked amounts. Zones: tier 2 | "1:30 p.m.: the airport reports 41 metres a second, its last report before it went under water. The typhoon is stronger on wards that are already paid. It is not a second disaster: the watch asks the same agents for a review, they sign again, and every household receives the difference. Tier 2, so the NGO now pays its share, to the households whose need score reaches 55. 112 escrows for 25 households. Reviews normally follow a fixed rhythm, six hours, so that nobody can push payments up in bursts. The rules allow one exception: once per typhoon, one tier, from the two instruments only, never from a ground report." |
 | 1:30 | **Survivor**, household #1 (Minato, a man of 58 who uses a wheelchair): five grants waiting, countdowns running | "This household sees who gave, how much, and by when. Each escrow can end in only two ways: paid to this wallet, or returned to its donor." |
-| 1:40 | Change one digit of the national id, press verify: "Refused: ID check failed". Restore the id, verify: "Verified. 5 grant(s) released" | "Someone tries with the wrong identity. Refused, the money stays locked. With the right one, the wallet accepts a credential on the ledger, and only then is the secret that opens the escrows released. 1,875 RLUSD, paid in seconds." |
+| 1:40 | Change one digit of the national id, press verify: "Refused: ID check failed". Restore the id, verify: "Verified. 5 grant(s) released" | "Someone tries with the wrong identity. Refused, the money stays locked. With the right one, the wallet accepts a credential on the ledger, and only then is the secret that opens the escrows released. 1,650 RLUSD, paid in seconds." |
 | 2:05 | **Coordinator**, "Fraud queue": #31 rejected (duplicate identity), #32 to #35 on hold (address stacking) | "Fraud pressure. Household 31 is the same person, registered a second time in Tokyo, the other disaster area: rejected before any escrow existed. Four households at one address in Suminoe: held for a human. They got nothing until someone decides." |
 | 2:25 | Inject a second disaster: Flood, Minato 300 mm, Suminoe 450 mm, scenario "The three sources agree" | "Two days later, the rain and the surge. A second disaster on the same streets, while the typhoon's aid is still running. This is where money gets paid twice." |
 | 2:40 | Disasters: the line "overlap: 10 households already held aid from another running disaster. 8 receive the difference, 2 are already covered and receive nothing more" | "Ten households were already reached by the typhoon. They are not paid a second time. Each receives what the flood gives it, plus 20 % because it was hit twice, less what it already holds. Two were already covered. Never more than a donor's cap." |
-| 2:55 | **Survivor** #1: three new lines, 187.50, 75 and 37.50, "the difference with the aid you already hold" | "Our household held 1,875 from the typhoon. The flood adds 300, not another 1,875." |
+| 2:55 | **Survivor** #1: three new lines, 165, 66 and 99, "the difference with the aid you already hold" | "Our household held 1,650 from the typhoon. The flood adds 330, not another 1,650." |
 | 3:10 | **Field agent** page (optional, skip if short of time): pick an agent, the typhoon, Minato, send "Port district, verified on foot: most wooden houses are uninhabitable, families evacuated to the school, no running water." | "Hours later, someone accredited is on the ground. The report is signed and scored, and the next review can top up a ward, or hold it for a council of the donors when the ground says much more than the instruments." |
 | 3:30 | **Cut here** for the video. Resume on **Donor: Ngo** when the countdown of the first escrows is at about 10 seconds | (live: take a question) |
 | 3:35 | **Donor: Ngo**: the countdown reaches zero, the unclaimed escrows turn to "expired" one after the other, each with its cancel transaction, and "available" goes back up | "The NGO's window closes, live. From this second these escrows can no longer be paid to anyone. They do not come back by themselves: someone has to send the cancel transaction, and anyone may. Our keeper sends it within seconds, the ledger refunds the NGO and nobody else, and the money is back in the vault for the next disaster." |
@@ -84,16 +80,22 @@ dashboard have run on a local node. **Say exactly that, no more.**
 - **Fraud after payout.** On the Coordinator page, "Scan paid wallets on the ledger" flags a
   wallet that several paid households forward to. Freeze and clawback need a human
   confirmation and take back only what was traced.
-- **Why this household gets more.** On the **Need committee** page, open household #6 (a widow of
-  81, alone on a fourth floor without a lift). Three agents each propose an adjustment and quote
-  the words of her paragraph they rest on; a contradictor looks for exaggeration; plain code
-  strikes any quote that is not in the paragraph, settles, and holds the score inside a band
-  around the rules' baseline. Household #8 shows the contradictor at work: a home helper and
-  neighbours with a key bring a figure down (the isolation figure in the scripted voice; when
-  Claude discussed it on Devnet on 10 December, the access figure, and the score settled at 50
-  where the scripted voice gives 58). The paragraph stays in the database;
-  the ledger carries the hash of the discussion, in an anchoring transaction and in each escrow.
-  "Sit the committee again" replays it, through Claude when a key is set.
+- **Why this household gets more.** On the **Need score** page, the table at the bottom is the
+  published list: each condition and its points, from `rules.yaml`. Open household #6 (a widow of
+  81, alone on a fourth floor without a lift): base 40, one person +5, aged 80 or more +4, upper
+  floor without a lift +6, walks with a cane +4, seldom leaves home +4, no car +3, far from
+  shops +3, so 69, which multiplies her aid by 1.25 and opens the NGO layer. Nobody decided that
+  figure: any household with the same record gets the same score, and the escrow's memo lists
+  the conditions it was computed with. Household #8 shows conditions that count the other way:
+  a home helper and a building with a generator take points off, 47.
+- **What the agents do, and do not do.** They never set or move a score. Three agents read the
+  household's paragraph against its record, each on its subject, and quote the words that show
+  each condition; a contradictor looks for words that take one back; plain code strikes any
+  quote that is not in the paragraph. Household #10 is flagged: its record has a chronic
+  condition and the paragraph says he is in good health. Household #15 is flagged the other
+  way: the paragraph shows a single fragile income that the record does not have. A flag is a
+  note for whoever keeps the registry. The amounts stay those of the record until the record is
+  corrected. The paragraph stays in the database; the ledger carries the hash of the check.
 - **A hold.** Press "far worse" under a simulated disaster: the review is held, the agents of
   the five parties debate, and three parties must sign the same outcome on the ledger.
 - **No network.** On the Survivor page, "Sign offline and send through the mesh": the phone signs the claim, it is

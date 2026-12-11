@@ -113,20 +113,23 @@ Beyond the brief:
 
 ## Status
 
-Everything below passes on a local standalone node. The suite has 326 automated tests,
-including the attacks that must fail. Last full run: 10 December 2026, with the typhoon scenario,
-the two signals, the watch, the replay of Typhoon Jebi, the early review, the need committee and
-the open pool. With `tests/test_gifts_db.py` left out, 319 passed and none was skipped. All at
-once, 312 passed and 14 did not: that file fills the shared database with gifts and escrows that
-have no ledger behind them, and it and the ledger tests then disturb each other. It is a defect
-of those tests' isolation, not yet corrected (see section 12 of [docs/NOTE.md](docs/NOTE.md)).
+Everything below passes on a local standalone node. The suite has 334 automated tests,
+including the attacks that must fail. Last full run: 11 December 2026, with the typhoon scenario,
+the two signals, the watch, the replay of Typhoon Jebi, the early review, the need score from
+published conditions and the open pool. On a fresh node, all at once: 327 passed, none failed and
+7 were skipped. The 7 are `tests/test_gifts_db.py`: it writes gifts and escrows that have no
+ledger behind them, so it now leaves itself out of a database that mirrors a real ledger and no
+longer disturbs the ledger tests. Its 7 tests passed the same day on a database with no ledger
+behind it, with the other tests that need none (295 passed; see section 13 of
+[docs/NOTE.md](docs/NOTE.md)).
 
 The same day the demo of [docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md) was played through the
-dashboard on a fresh node, with the need committee in its scripted voice: the watch replays
-Jebi, attests it at the fifth reading (13:15 in Osaka, tier 1, 50 escrows, 27,347.25 locked) and
-raises it to tier 2 at the sixth (61 more, 11 of them from the NGO), 111 escrows and 47,053.37
-for 25 households, a claim refused with a wrong identity then 1,875 released to household 1, a
-flood on two of the same wards (19 escrows, 10 households already reached, 8 paid the
+dashboard on a fresh node, with the need score computed from the recorded conditions and the
+record check in its scripted voice: the watch replays
+Jebi, attests it at the fifth reading (13:15 in Osaka, tier 1, 50 escrows, 27,200.25 locked) and
+raises it to tier 2 at the sixth (62 more, 12 of them from the NGO), 112 escrows and 47,820.37
+for 25 households, a claim refused with a wrong identity then 1,650 released to household 1, a
+flood on two of the same wards (18 escrows, 10 households already reached, 8 paid the
 difference, 2 nothing more), live expiry and return of the 125 unclaimed escrows, and the
 ledger-only audit reporting 130 escrows checked with no finding.
 
@@ -160,7 +163,7 @@ dashboard. These pass on the local node only.
 | Keeper, disbursement engine, oracle attestation, credentials, audit | **Confirmed on Devnet** (full demo run) and locally |
 | Review cycle: no change, top up, hold, chained on the ledger | Works locally, also through the dashboard's own routes |
 | Hold council: agents' debate, 3 of 5 signatures, review under the decision, audit | Works locally with the scripted voice (ledger test run on 8 December 2026). The Claude voice has not been run for a hold on a ledger |
-| Need committee: a paragraph per household instead of a category, agents that discuss its need score, band, hash on the ledger | Works locally with the scripted voice: the bootstrap, the demo and the audit of 10 December 2026 ran on a local node with the 35 households discussed by it, and the amounts quoted above are the ones it gives. On Devnet the 35 scripted discussions were anchored (transaction 264CC481923995B1C732C5312890FFBF181BE045C9CB4EF031BA0D2E5C4099D0), and households 6 and 8 were then discussed through Claude (`claude-opus-5-5`) and anchored: 55.5 for household 6 where the scripted voice gives 65, 50 for household 8 where it gives 58 (transaction 96E4BCD99D67ED073E7206BB381F8A5E6273F25C66B2615EEC56180942AD9E7A for the latter). Not run: a disaster paid on Devnet since the committee exists, and the demo with the Claude voice, where the amounts of the households it discussed differ from those quoted |
+| Need score from published conditions; agents check each record against its paragraph and flag mismatches; conditions and check hash on the ledger | Works locally: on 11 December 2026 the bootstrap, the demo and the audit ran on a local node with every score computed from the recorded conditions (55 for household 1, 69 for household 6, 47 for household 8; 12 of the 25 households of the bay reach 55), and the amounts quoted above are the ones the conditions give. The record check ran in its scripted voice, flagged households 10 and 15 and no other, and its 35 hashes were anchored in one transaction. On Devnet, the database of the demo accounts was upgraded the same day and its 35 records were checked with the scripted voice (the same two flags); these checks are stored and their hashes are not anchored on Devnet yet. Not run: a disaster paid on Devnet since the score follows from the conditions, the audit on Devnet with the condition codes, and the record check through Claude |
 | Rules engine, three donor layers, caps and windows, overlapping disasters paid once | Works locally (ledger test and dashboard run of 10 December 2026) |
 | Gifts from private people, funds added by a donor at any time | **Confirmed on Devnet** on 10 December 2026 with the real rules file: a gift of 300 for one ward, deposited, shared as 5 escrows, one claimed, four returned to the community layer at expiry, funds added to a donor's layer, audit checks G and E clean (`tests/test_gifts_ledger.py`). The split, the cap, open gifts, the routes and the audit are also tested with a stand-in for the ledger. `tests/test_gifts_ledger.py` also passed on the local node on 10 December 2026 with the short windows of the tests; an open gift shared at the next disaster was not run on a ledger |
 | Oracle committee, 2 of 3 multisig attestation, three hazards | Works locally. The typhoon needs two signals at once, the JMA bulletin and wellbian's wind: the logic and the watch are tested locally with answers in the shape of both services. wellbian was read for real on a calm day. JMA's list of active typhoons was read for real and was empty; the format of the bulletin of an active typhoon was checked against the code of JMA's own page, but no real bulletin has ever been parsed. The typhoon and the flood of the demo are simulated |
@@ -203,10 +206,11 @@ purpose. On accounts that the tests have used, `scripts/audit.py` therefore repo
 findings, all of them true. For a demo that ends on a clean audit: a fresh local node, or a new
 `.env` and keystore with a new bootstrap on Devnet, and no `pytest` after that.
 
-A database created before the need committee existed still files each household under a
-one-word category. `.venv/bin/python scripts/upgrade_db.py` replaces it by the paragraph on its
-situation and adds the committee's table; `.venv/bin/python scripts/assess.py` then sits the
-committee (bootstrap does it too).
+A database created before the need score followed from recorded conditions still has a
+one-word category, or the scores of the earlier need committee. `.venv/bin/python scripts/upgrade_db.py`
+adds each household's paragraph and recorded conditions and the table of record checks, and
+drops the committee's table and scores; `.venv/bin/python scripts/assess.py` then checks every
+record against its paragraph (bootstrap does it too).
 
 A database created before 10 December 2026 holds the wards of the earlier scenario. Bootstrap
 stops and says so; recreate it with `docker compose down -v && docker compose up -d db`, then
@@ -291,9 +295,9 @@ app/xrpl_client.py       submit-and-wait, result checking, memos
 app/conditions.py        PREIMAGE-SHA-256 conditions
 app/secrets_store.py     encrypted keystore (seeds) and preimage encryption
 app/rules/engine.py      pure allocate(household, zone_score, rules, what it already holds)
-app/needs/committee.py   the need committee: agents discuss a household's paragraph, quotes checked, score held in a band
-app/needs/committee_llm.py  the same agents speaking through Claude, when a credential is set
-app/needs/assess.py      runs the committee, stores the discussion, anchors its hash on the ledger
+app/needs/check.py       the record check: agents compare a household's recorded conditions with its paragraph, quotes checked; they set no score
+app/needs/check_llm.py   the same agents speaking through Claude, when a credential is set
+app/needs/assess.py      runs the check, stores it, anchors its hash on the ledger
 app/disburse/pool.py     Single Asset Vault pool, direct fallback
 app/disburse/escrow.py   token escrows: create, finish, cancel, lookup
 app/disburse/batch.py    Batch of withdraw + escrows, as atomic as the node allows
@@ -326,7 +330,7 @@ app/api/verify_app.py    routes of the identity check page; the only page with a
 verify-app/              React source of the identity check page (built into app/web/static/verify/)
 app/web/                 templates and static files (no third-party script outside the identity check page)
 app/registry.py          synthetic households, the paragraph on each one's situation, and the six wards (Osaka Bay, Tokyo Bay)
-db/init/                 schema, field reports, identity check and need assessments tables, and the least-privilege application role
+db/init/                 schema, field reports, identity check and need record check tables, and the least-privilege application role
 scripts/                 init_env, check_amendments, verify_vault, bootstrap, assess, demo_flow, audit
 docs/NOTE.md             assumptions, threat model, conditions for real deployment
 dev/                     local xrpld config, ledger closer, pre-commit secret scan

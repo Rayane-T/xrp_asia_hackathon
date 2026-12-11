@@ -67,19 +67,22 @@ donor vault ──▶ one escrow per household per donor ──┬──▶ paid
    overlap are not two payments: when the flood reaches a household whose typhoon aid is
    still running, it receives what the flood gives, with a 20 % top-up for being hit twice,
    less what it already holds, and never more than the donor's cap.
-   How much a household needs help is a score too, and a third multi-agent system settles
-   it. The registry holds a paragraph on each household's situation, not a category. The
-   rules compute a baseline from the registry's variables. Then a committee discusses the
-   paragraph: one agent on health, one on isolation, one on access, and a contradictor who
-   looks for exaggeration and can only bring a figure down. Every argument must quote the
-   paragraph word for word; a quote that is not in it is struck by plain code, and a figure
-   left without a quote counts for nothing. The agents move the score inside a band around
-   the baseline (20 points, 10 per agent) and never set it freely, and the same band is
-   enforced again where the grant is computed. The score multiplies the grant by a published
-   step and opens the NGO layer from a published floor. The paragraph and the discussion are
-   personal data and stay in the database. The ledger carries the hash of the discussion: in
-   one anchoring transaction when the committee has sat, and in the memo of every escrow
-   paid on that score.
+   How much a household needs help is a score too, and it follows from published
+   conditions, with no judgement in between. The registry records, for each household, which
+   conditions of a public list apply to it (bedridden, no lift, lives alone with no family
+   nearby, and so on). `rules.yaml` gives each condition a fixed number of points. The score is
+   a baseline from the registry's variables plus the points of the recorded conditions: plain
+   arithmetic, so two households with the same record have the same score, and anyone can redo
+   the sum. The score multiplies the grant by a published step and opens the NGO layer from a
+   published floor. Agents do not set or move the score. They check the record: the registry
+   also holds a paragraph on the household's situation, and one agent on health, one on
+   isolation and one on access each say, for every condition of their subject, whether the
+   paragraph shows it, quoting its words; a contradictor looks for words that take a condition
+   back. Plain code strikes any quote that is not in the paragraph and lists the mismatches: a
+   recorded condition the paragraph does not show, or one it shows that is not recorded. A
+   mismatch is a flag for the registry's keeper and changes no amount. The paragraph and the
+   check are personal data and stay in the database. The ledger carries the conditions the
+   amount was computed with, in the memo of every escrow, and the hash of the check.
    The pool is also open to private people, at any time. A gift is a payment of RLUSD to the
    community account; its memo may name a disaster and a ward. A gift for a disaster is
    shared at once among the households that disaster paid, days or months later, in
@@ -112,7 +115,7 @@ a public node with no database and no key, the rule on overlapping disasters inc
 | Oracle agents, fusion, attestation | `app/oracle/` |
 | The two signals, the official source per country, the watch | `app/oracle/sources.py`, `official.py`, `watch.py` |
 | Rules and allocation | `rules.yaml`, `app/rules/engine.py` |
-| Need committee: paragraph, discussion, band, hash on the ledger | `app/needs/`, `scripts/assess.py` |
+| Need score from published conditions; agents check the record against the paragraph; hash on the ledger | `rules.yaml` (`needs`), `app/rules/engine.py`, `app/needs/`, `scripts/assess.py` |
 | Vault, escrows, batches, keeper | `app/disburse/` |
 | Gifts from private people, funds added at any time | `app/disburse/gifts.py`, page `/give` |
 | Identity credential and release gate | `app/identity/` |
