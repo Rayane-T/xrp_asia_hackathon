@@ -16,6 +16,7 @@ def connect() -> Iterator[psycopg.Connection]:
     if not url:
         raise RuntimeError("DATABASE_URL is not set")
     with psycopg.connect(url, row_factory=dict_row) as conn:
+        conn.execute("SET TIME ZONE 'Asia/Tokyo'")   # every time the pages show is Japan time
         yield conn
 
 

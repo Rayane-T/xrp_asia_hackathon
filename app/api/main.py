@@ -202,7 +202,7 @@ def coordinator_fragment(request: Request, tab: str = "all"):
         request, disasters=disasters, zones=zones, states=states, queue=queue,
         positions=_positions(), jobs={k: v for k, v in _jobs.items() if not k.startswith("needs:")}, protocol=protocol, ground_reports=simulate.GROUND_REPORTS,
         review=rules["oracle"]["review"], watch_every=watch.interval(rules), watch_live=sources.configured(),
-        watch_checks=[dict(c, when=time.strftime("%H:%M:%S", time.localtime(c["at"]))) for c in reversed(watch.checks())][:5],
+        watch_checks=[dict(c, when=time.strftime("%H:%M:%S", time.gmtime(c["at"] + 9 * 3600))) for c in reversed(watch.checks())][:5],
         watch_sources=", ".join(f"{c}: {v['source'].upper()}, analysis at most {v['max_age_minutes']} min old"
                                 for c, v in sorted(official.config(rules).items())),
         watch_max_age=sources.max_age_seconds(rules) // 60,

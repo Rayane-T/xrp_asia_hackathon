@@ -146,7 +146,7 @@ def view(rules: Mapping[str, Any], checks: Sequence[Mapping[str, Any]],
         shown, hazard, columns = {}, "", []
     steps: List[Mapping[str, Any]] = []
     for c in reversed(checks if check else []):   # the readings of the run in progress, back to its first step
-        steps.insert(0, dict(c, when=time.strftime("%H:%M:%S", time.localtime(c["at"]))))
+        steps.insert(0, dict(c, when=time.strftime("%H:%M:%S", time.gmtime(c["at"] + 9 * 3600))))
         if c.get("label", "").startswith("1/") or len(steps) == 8:
             break
     held = ledger(on_ledger, signers_of(on_ledger["id"]) if on_ledger else 0)
