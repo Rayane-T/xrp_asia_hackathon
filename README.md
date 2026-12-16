@@ -175,7 +175,7 @@ sh scripts/devnet_check.sh             # confirm the vault, batch and escrow beh
 
 ## Learn more
 
-- [Demo video on YouTube](https://youtu.be/2PmkW1yaTso)
+- [Demo video on YouTube](https://youtu.be/wWbmaM4ahW4)
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): the architecture in one page.
 - [docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md): the demo, step by step.
 - [docs/NOTE.md](docs/NOTE.md): assumptions, threat model and what a real deployment needs.
